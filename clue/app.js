@@ -483,8 +483,8 @@ export function startApp({ net, doc, win, delays, load3d }) {
     } else if (g.phase === 'move') {
       const here = B.roomOf(g.pos[uid]), to = B.PASSAGE[here], mustLeave = g.again && E.canLeave(g, uid), can = E.canDeduce(g, uid), tir = E.tired(g, uid);
       const hint = ui.card ? 'Tap a glowing square or room to use your ' + E.CARD_NAMES[ui.card] + ' (up to ' + E.STEPS[ui.card] + ' spaces)'
-        : mustLeave ? 'You have to leave the room: pick a card' : tir ? 'You are tired: pick Tired to move 2 spaces, or Deduce' : 'Pick Sprint, Jog or Walk to see where you can go';
-      inner = '<div class="fsum">' + hint + '</div><div class="row">' +
+        : mustLeave ? 'You have to leave the room: pick a card' : tir ? 'You are tired: pick Tired to move 2 spaces, or Deduce' : '';
+      inner = (hint ? '<div class="fsum">' + hint + '</div>' : '') + '<div class="row">' +
         '<button class="btn grow dbtn ' + (can ? 'open' : 'locked') + '" data-act="deduce" aria-label="Deduce, ' + (can ? 'unlocked' : 'locked') + '">' + (can ? LOCK_OPEN : LOCK) + ' Deduce <em>' + (can ? 'unlocked' : 'locked') + '</em></button>' +
         (to != null ? '<button class="btn ghost grow" data-act="passage">To ' + esc(D.CARDS[g.rc0 + to]) + '</button>' : '') +
         (wasCalled() && here >= 0 && !g.again ? '<button class="btn ghost grow" data-act="stayin">Suggest here</button>' : (!E.canLeave(g, uid) && !can && to == null ? '<button class="btn ghost grow" data-act="stay">Stay put</button>' : '')) +   // only when boxed in: no card can take you anywhere, so the game never stalls
@@ -607,7 +607,8 @@ export function startApp({ net, doc, win, delays, load3d }) {
       if (ui.accusing) return '<div class="ask"><div class="who">Final accusation</div><div class="muted">Choose a suspect, a weapon and a room in your notes. If you are wrong, you are out.</div></div>';
       if (g.phase === 'move' && g.again) return '<div class="ask"><div class="who">Call again</div><div class="muted">Nobody could show a card. Pick a card and leave the room to call again, or make your final accusation.</div></div>';
       if (g.phase === 'move' && wasCalled()) return '<div class="ask"><div class="who">Your turn</div><div class="muted">You were called into the ' + esc(D.CARDS[hereCard()]) + '. Suggest here, or pick a card to move on.</div></div>';
-      if (g.phase === 'move') return '<div class="ask"><div class="who">Your turn</div><div class="muted">' + (E.tired(g, uid) ? 'You are tired. Move 2 spaces, or Deduce to refill' : 'Pick Sprint, Jog or Walk to see where you can go') + (B.PASSAGE[B.roomOf(g.pos[uid])] != null ? ', or take the secret passage' : '') + '</div></div>';
+      if (g.phase === 'move') return '<div class="ask"><div class="who">Your turn</div>' + (E.tired(g, uid) ? '<div class="muted">You are tired. Move 2 spaces, or Deduce to refill' + (B.PASSAGE[B.roomOf(g.pos[uid])] != null ? ', or take the secret passage' : '') + '</div>'
+        : B.PASSAGE[B.roomOf(g.pos[uid])] != null ? '<div class="muted">You can take the secret passage</div>' : '') + '</div>';
       if (full() && g.phase === 'suggest') return '<div class="ask"><div class="muted">You are in the</div><div class="who">' + esc(D.CARDS[hereCard()]) + '</div><div class="muted">Choose a suspect and a weapon in your notes</div></div>';
       if (g.phase === 'end' && !ui.accusing) return '<div class="ask"><div class="who">Your turn</div><div class="muted">End your turn, or make an accusation</div></div>';
       return '<div class="ask"><div class="who">Your turn</div><div class="muted">' + (g.phase === 'end' ? 'Make your accusation' : 'Make a suggestion, or accuse if you are sure') + '</div></div>';
