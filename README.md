@@ -64,6 +64,7 @@ npm test
 
 When you create a room you pick the kind of game (the host can still switch it in the lobby):
 
+- **Your cards pop-up:** when a game starts, every player gets a "Your cards" pop-up with their hand as a looping carousel: drag or swipe sideways (or use the arrow keys), tap a side card to bring it forward, "Got it" closes it. It shows once per game.
 - **Fast game** – cards only: take turns making suggestions.
 - **Full game** – an isometric mansion (`clue/board.js`, drawn by `clue/boardview.js`). No dice: every player holds
   public movement cards, **Stamina & Pace**: 3 Sprint (up to 10 spaces), 5 Jog (6) and 4 Walk (3). Press a card to see

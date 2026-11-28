@@ -406,3 +406,17 @@ a.mode{text-decoration:none}
 .mtop>.card{position:static;margin:0;background:rgba(30,25,20,.88);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .mtop .legend{margin-top:8px;padding:7px 12px;border-radius:14px;background:rgba(30,25,20,.72);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .lk{font-size:12px;margin-left:4px;opacity:.9}
+
+/* "Your cards": a loop of cards, the middle one big, the rest peeking in behind */
+.mcard.hcard{max-width:420px;text-align:center;overflow:hidden}
+.hcard h2{margin:2px 0 4px}
+.cflow{position:relative;height:min(52dvh,330px);margin:8px -14px 4px;perspective:900px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;animation:handIn .5s cubic-bezier(.22,1.1,.36,1) both}
+.cflow:active{cursor:grabbing}
+.cfi{position:absolute;left:50%;top:50%;margin-left:-95px;margin-top:-150px;will-change:transform;transform-origin:50% 60%}
+.cfi .bigcard.shownc{animation:none;width:100%;margin:0;aspect-ratio:.62;box-shadow:0 0 0 2px var(--accent),0 16px 30px -6px rgba(0,0,0,.6)}
+.cfi .bigcard.shownc b{font-size:20px}
+.cdots{display:flex;justify-content:center;gap:7px;margin:6px 0 2px}
+.cdots i{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.25);transition:background .2s,transform .2s}
+.cdots i.on{background:var(--accent);transform:scale(1.25)}
+@keyframes handIn{from{opacity:0;transform:translateY(26px) scale(.94)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.cflow{animation:none}}

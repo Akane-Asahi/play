@@ -8,7 +8,7 @@ import { loadSolver } from './load-solver.js';
 const S = loadSolver();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };          // delays for every page: no waiting, unless a test says otherwise
+let DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };          // delays for every page: no waiting, unless a test says otherwise
 let L3D;                                       // fake loader for the 3D board view, set by the 3D tests
 function open(db, uid, query) {
   const dom = new JSDOM('<header><span class="hside"><button id="back-btn" data-act="back" hidden></button><button id="players-btn" data-act="players" hidden></button></span><span id="code-pill" hidden></span></header><main><div id="view"></div><p id="msg"></p></main>',
@@ -322,7 +322,7 @@ async function play(db, cs, code, plan, until) {
 // K: the pop-up keeps every state up for a minimum time, names sit under the cards,
 // and the bots wait while someone still has a pop-up open
 {
-  DL = { bot: 0, none: 0, min: 250 };
+  DL = { hand: false, bot: 0, none: 0, min: 250 };
   const db = new FakeDb();
   const host = open(db, 'h1'); await wait(5);
   host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk][data-m=fast]'); await wait(10);
@@ -364,7 +364,7 @@ async function play(db, cs, code, plan, until) {
   const g3 = db.read('rooms/' + code + '/game');
   assert(g3.phase === 'answer' || (g3.log || []).length === 2, 'then the bot plays');
   assert.equal(db.read('rooms/' + code + '/players/h2/hold'), null, 'Hana lets go of the game');
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   console.log('K ok: states last a minimum, names under the cards, bots wait for Next turn');
 }
 // L: when nobody could show a card, the player can move or make a final accusation
@@ -556,7 +556,7 @@ async function play(db, cs, code, plan, until) {
 }
 // S: Turns table marks (👁️, moons, ?) from the calculator appear for Telot only
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands');
@@ -578,7 +578,7 @@ async function play(db, cs, code, plan, until) {
 }
 // T: the 🤡 bluff mark in the suggestion pop-up is Telot-only
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands');
@@ -607,7 +607,7 @@ async function play(db, cs, code, plan, until) {
 }
 // U: a new game starts with the Notes / Turns sheet closed, even if it was open at the end of the last one
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
   const host = cs[0];
@@ -620,7 +620,7 @@ async function play(db, cs, code, plan, until) {
 }
 // V: the Turns table says "yours" under the cards Telot holds, and only for Telot
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands'), tel = cs[0], oth = cs[1], g = db.read(path);
@@ -635,7 +635,7 @@ async function play(db, cs, code, plan, until) {
 }
 // W: when Telot has a choice of cards to show, a 🛡️ sits on the safest one; nobody else gets it
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands'), tel = cs[0], oth = cs[1], g = db.read(path);
@@ -654,7 +654,7 @@ async function play(db, cs, code, plan, until) {
 }
 // X: Telot's summary card: best to ask (left), counts (middle, no "left"), best guess (right)
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' });
   const tel = cs[0], oth = cs[1];
@@ -676,7 +676,7 @@ async function play(db, cs, code, plan, until) {
 }
 // Z: the result of a suggestion comes as a bubble above the Final Accusation panel, then sinks away
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 150 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 150 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
   const path = 'rooms/' + code + '/game', g = db.read(path), A = cs[1].uid, B = cs[2].uid, watcher = cs[0];
@@ -694,7 +694,7 @@ async function play(db, cs, code, plan, until) {
 }
 // R2: standing in a room, that room is the one to call: it is fixed in the notes table
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
   const me = cs[0], path = 'rooms/' + code + '/game', g = db.read(path);
@@ -710,9 +710,27 @@ async function play(db, cs, code, plan, until) {
   assert(!me.q('.nt .lk') && me.q('.nt [data-act=pick][data-k="2"]'), 'only the room you chose to move into is locked');
   console.log('R2 ok: the room you moved into cannot be unselected');
 }
+// AA: "Your cards" pop-up at the start of a game: a loop of your own cards, once
+{
+  DL = { hand: true, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  const db = new FakeDb();
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'fast');
+  const hands = db.read('rooms/' + code + '/hands'), D0 = S.makeDeck(S.EDITIONS[S.EDITIONS.findIndex((e) => e.id === db.read('rooms/' + code + '/meta/edition'))]);
+  cs.forEach((c) => {
+    const flow = c.q('.hcard .cflow');
+    assert(flow, 'every player gets the "Your cards" pop-up');
+    assert.equal(c.qa('.cflow .cfi').length, hands[c.uid].length, 'one card for each card in your hand');
+    assert.equal(c.qa('.cflow .cfi b').map((b) => b.textContent).sort().join('|'), hands[c.uid].map((x) => D0.CARDS[x]).sort().join('|'), 'and they are your cards');
+    assert.equal(c.qa('.cdots i').length, hands[c.uid].length, 'a dot for each');
+  });
+  cs[0].click('[data-act=hand-ok]'); await wait(10);
+  assert(!cs[0].q('.cflow'), 'Got it closes it');
+  assert(cs[1].q('.cflow'), 'and only for that player');
+  console.log('AA ok: Your cards carousel at game start');
+}
 // Q: Notes / Turns: the movement buttons hide while a sheet is open; the sheet slides up and slides back out
 {
-  DL = { bot: 0, none: 0, min: 0, slide: 60 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 60 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
   const me = cs.find((c) => c.uid === db.read('rooms/' + code + '/game').turn);
@@ -726,7 +744,7 @@ async function play(db, cs, code, plan, until) {
   assert(me.q('.sheet.out') && me.q('.sbackdrop.out') && !me.q('.stam'), 'slides down before it goes');
   await wait(150);
   assert(!me.q('.sheet') && me.qa('.stam').length === 3, 'gone, and the movement buttons are back');
-  DL = { bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   console.log('Q ok: sheets slide, movement buttons hide');
 }
 // R: Suggest closes the notes table
