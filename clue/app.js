@@ -902,25 +902,37 @@ export function startApp({ net, doc, win, delays, load3d }) {
   }
   function handModalHtml(D) {
     const cards = myHand.slice().sort((a, b) => a - b), n = cards.length;
-    return '<div class="modal handm"><div class="mcard hcard" role="dialog" aria-modal="true" aria-label="Your cards"><h2>Your cards</h2>' +
-      '<p class="muted center">' + (n > 1 ? 'Drag sideways to see all ' + n + ' of them. Only you can see these.' : 'Only you can see this card.') + '</p>' +
-      '<div class="cflow" data-n="' + n + '">' + cards.map((c, i) => {
+    if (ui.cfIntroT0 === undefined) {                               // first time on screen: start the intro clock
+      ui.cfIntroT0 = Date.now();
+      try { if (win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches) ui.cfIntroDone = true; } catch (err) { /* ignore */ }
+    }
+    const run = !ui.cfIntroDone;
+    return '<div class="modal handm"><div class="mcard hcard' + (run ? ' hin' : '') + '" role="dialog" aria-modal="true" aria-label="Your cards"><h2>Your cards</h2>' +
+      '<p class="muted center hhint">' + (n > 1 ? 'Drag sideways to see all ' + n + ' of them. Only you can see these.' : 'Only you can see this card.') + '</p>' +
+      '<div class="cflow' + (run ? ' intro' : '') + '" data-n="' + n + '">' + cards.map((c, i) => {
         const src = portrait(D, c);
         return '<div class="cfi" data-i="' + i + '"><div class="bigcard art shownc">' + (src ? '<img class="pic" alt="" src="' + src + '" draggable="false">' : '') +
           '<small>' + S.CAT_NAMES[D.catOf(c)] + '</small><b>' + esc(D.CARDS[c]) + '</b></div></div>';
       }).join('') + '</div>' +
       (n > 1 ? '<div class="cdots">' + cards.map((c, i) => '<i data-i="' + i + '"></i>').join('') + '</div>' : '') +
-      '<button class="btn" data-act="hand-ok">Got it</button></div></div>';
+      '<button class="btn hbtn" data-act="hand-ok">Got it</button></div></div>';
   }
   // Card i sits at distance d from the middle (going round the loop): the middle one is big and upright, its
   // neighbours are smaller, dimmer and tucked behind, tilting away.
   function layoutFlow() {
     const flow = doc.querySelector('.cflow');
     if (!flow) return;
-    const n = +flow.dataset.n, pos = ui.cfPos || 0, W = flow.clientWidth || 280, cw = Math.min(190, W * 0.56);
+    const intro = ui.cfIntroT0 !== undefined && !ui.cfIntroDone;
+    const n = +flow.dataset.n, pos = intro ? ui.cfStep : (ui.cfPos || 0), W = flow.clientWidth || 280, cw = Math.min(190, W * 0.56);
     flow.querySelectorAll('.cfi').forEach((el) => {
-      let d = ((((+el.dataset.i - pos) % n) + n) % n);
-      if (d > n / 2) d -= n;
+      let d = intro ? +el.dataset.i - pos : ((((+el.dataset.i - pos) % n) + n) % n);
+      if (!intro && d > n / 2) d -= n;
+      if (intro && d > 0) {                                         // not dealt yet: waiting below the pop-up
+        const below = (flow.clientHeight || 330) / 2 + cw / 0.62 / 2 + 150;
+        el.style.width = cw + 'px'; el.style.marginLeft = (-cw / 2) + 'px'; el.style.marginTop = (-cw / 0.62 / 2) + 'px';
+        el.style.transform = 'translateY(' + below.toFixed(0) + 'px)'; el.style.zIndex = String(60 + (+el.dataset.i)); el.style.opacity = '1'; el.style.filter = 'none'; el.style.pointerEvents = 'none';
+        return;
+      }
       const a = Math.abs(d), side = d < 0 ? -1 : 1, vis = Math.min(a, 2);
       const x = side * (a <= 1 ? a * 0.64 : 0.64 + (a - 1) * 0.28) * cw, sc = 1 - 0.13 * vis, rot = -d * 16;
       el.style.width = cw + 'px'; el.style.marginLeft = (-cw / 2) + 'px'; el.style.marginTop = (-cw / 0.62 / 2) + 'px';
@@ -930,8 +942,34 @@ export function startApp({ net, doc, win, delays, load3d }) {
       el.style.filter = 'brightness(' + (1 - 0.2 * vis).toFixed(2) + ')';
       el.style.pointerEvents = a > 1.6 ? 'none' : 'auto';
     });
-    const at = (((Math.round(pos) % n) + n) % n);
+    const at = intro ? Math.max(0, pos) : (((Math.round(pos) % n) + n) % n);
     doc.querySelectorAll('.cdots i').forEach((el) => { el.className = +el.dataset.i === at ? 'on' : ''; });
+  }
+  // The intro: "Your cards" sits alone in the middle, rises to the top, then the cards come up from the bottom one by one,
+  // stay in the middle for half a second and slide left to make room for the next one. The last one stays in the middle.
+  function introTick() {
+    const flow = doc.querySelector('.cflow');
+    if (!flow || ui.cfIntroDone || ui.cfIntroT0 === undefined) return;
+    win.clearTimeout(ui.cfTimer);
+    const n = +flow.dataset.n, SP = D0.handSpeed || 1, el = (Date.now() - ui.cfIntroT0) / SP;
+    const T0 = 1000, T1 = T0 + 800, P = 1100, endAt = T1 + (n - 1) * P + 1000;
+    const k = el < T1 ? -1 : Math.min(n - 1, Math.floor((el - T1) / P));
+    const card = doc.querySelector('.hcard'), h = card && card.querySelector('h2');
+    if (h) {
+      const off = el < T0 ? Math.round(card.clientHeight / 2 - (h.offsetTop + h.offsetHeight / 2)) : 0;
+      h.style.transform = el < T0 ? 'translateY(' + off + 'px) scale(1.5)' : 'none';
+    }
+    ui.cfStep = k;
+    if (el >= endAt) {                                              // done: the last card is in the middle, now you can drag
+      ui.cfIntroDone = true; ui.cfPos = n - 1; ui.cfStep = n - 1;
+      flow.classList.remove('intro'); flow.classList.add('settling');
+      if (card) card.classList.remove('hin');
+      layoutFlow();
+      return;
+    }
+    layoutFlow();
+    const next = el < T0 ? T0 : el < T1 ? T1 : k < n - 1 ? T1 + (k + 1) * P : endAt;
+    ui.cfTimer = win.setTimeout(introTick, Math.max(4, (next - el) * SP + 6));
   }
   function flowTo(target) {                                       // glide to a position, then settle on a whole card
     const flow = doc.querySelector('.cflow');
@@ -1101,7 +1139,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       $('view').innerHTML = html; ui.lastHtml = html;
       keep.forEach(([q, top, left]) => { const e = doc.querySelector(q); if (e) { e.scrollTop = top; e.scrollLeft = left; } });
     }
-    layoutFlow();
+    if (doc.querySelector('.cflow.intro')) introTick(); else layoutFlow();
     sync3d();
     const mk = (ui.info ? 'i' : 'w') + msg;
     if (ui.msgKey !== mk) {                                    // only touch it when it changes, so it doesn't re-animate
@@ -1128,7 +1166,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
   // dragging the card loop: follow the finger, keep a little momentum, land on a whole card
   doc.addEventListener('pointerdown', (e) => {
     const flow = e.target.closest && e.target.closest('.cflow');
-    if (!flow) return;
+    if (!flow || !ui.cfIntroDone) return;
     const cw = Math.min(190, (flow.clientWidth || 280) * 0.56);
     ui.cfDrag = { x: e.clientX, pos: ui.cfPos || 0, last: e.clientX, lt: Date.now(), v: 0, step: cw * 0.64, moved: false, tgt: e.target };
     if (flow.setPointerCapture && e.pointerId != null) { try { flow.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } }
@@ -1159,7 +1197,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
   doc.addEventListener('pointerup', endDrag);
   doc.addEventListener('pointercancel', endDrag);
   doc.addEventListener('keydown', (e) => {
-    if (!doc.querySelector('.cflow')) return;
+    if (!doc.querySelector('.cflow') || !ui.cfIntroDone) return;
     if (e.key === 'ArrowRight') flowTo(Math.round(ui.cfPos || 0) + 1);
     else if (e.key === 'ArrowLeft') flowTo(Math.round(ui.cfPos || 0) - 1);
   });
@@ -1219,7 +1257,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       case 'finale-close': ui.finaleClosed = (meta.startedAt || 0) + ':' + game.over.winner; render(); break;
       case 'finale-open': ui.finaleClosed = null; render(); break;
       case 'players': ui.plOpen = !ui.plOpen; render(); break;
-      case 'hand-ok': ui.handSeen = handStamp(); lsSet(handKey(), ui.handSeen); ui.cfPos = 0; render(); break;
+      case 'hand-ok': ui.handSeen = handStamp(); lsSet(handKey(), ui.handSeen); ui.cfPos = 0; ui.cfIntroT0 = undefined; ui.cfIntroDone = false; win.clearTimeout(ui.cfTimer); render(); break;
       case 'bubble': { const n = E.logOf(game).length - 1; if (ui.bubOut !== n) { ui.bubOut = n; render(); win.setTimeout(() => { ui.bubGone = n; render(); }, D0.slide + 20); } break; }
       case 'sheet': {
         const want = el.dataset.s && ui.sheet !== el.dataset.s ? el.dataset.s : null;

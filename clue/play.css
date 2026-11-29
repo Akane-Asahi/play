@@ -420,3 +420,12 @@ a.mode{text-decoration:none}
 .cdots i.on{background:var(--accent);transform:scale(1.25)}
 @keyframes handIn{from{opacity:0;transform:translateY(26px) scale(.94)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.cflow{animation:none}}
+
+/* the intro: title alone in the middle, then up; cards come up from the bottom one by one */
+.mcard.hcard{position:relative}
+.hcard h2{transition:transform .8s cubic-bezier(.3,.8,.2,1);transform-origin:50% 50%}
+.hcard .hhint,.hcard .cdots,.hcard .hbtn{transition:opacity .6s}
+.hcard.hin .hhint,.hcard.hin .cdots,.hcard.hin .hbtn{opacity:0;pointer-events:none}
+.cflow.intro{animation:none}
+.cflow.intro .cfi{transition:transform .6s cubic-bezier(.2,.9,.25,1),opacity .4s,filter .4s}
+.cflow.settling .cfi{transition:opacity .45s}

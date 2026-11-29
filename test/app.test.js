@@ -712,7 +712,7 @@ async function play(db, cs, code, plan, until) {
 }
 // AA: "Your cards" pop-up at the start of a game: a loop of your own cards, once
 {
-  DL = { hand: true, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
+  DL = { hand: true, handSpeed: 0.03, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'fast');
   const hands = db.read('rooms/' + code + '/hands'), D0 = S.makeDeck(S.EDITIONS[S.EDITIONS.findIndex((e) => e.id === db.read('rooms/' + code + '/meta/edition'))]);
@@ -723,6 +723,11 @@ async function play(db, cs, code, plan, until) {
     assert.equal(c.qa('.cflow .cfi b').map((b) => b.textContent).sort().join('|'), hands[c.uid].map((x) => D0.CARDS[x]).sort().join('|'), 'and they are your cards');
     assert.equal(c.qa('.cdots i').length, hands[c.uid].length, 'a dot for each');
   });
+  assert(cs[0].q('.hcard.hin') && cs[0].q('.cflow.intro'), 'it starts with the intro playing');
+  await wait(400);
+  assert(!cs[0].q('.hcard.hin') && !cs[0].q('.cflow.intro'), 'and the intro finishes by itself');
+  const mid = cs[0].qa('.cfi').filter((x) => /translateX\(-?0(\.0)?px\)/.test(x.style.transform));
+  assert.equal(mid.length, 1, 'with exactly one card left in the middle');
   cs[0].click('[data-act=hand-ok]'); await wait(10);
   assert(!cs[0].q('.cflow'), 'Got it closes it');
   assert(cs[1].q('.cflow'), 'and only for that player');
