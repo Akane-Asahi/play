@@ -3,7 +3,7 @@
 A 3D version of the full Clue game with a toy-diorama look: chibi pawns, flat bright colours, toon shading
 and a fixed high camera. It runs the same rules as `../clue` (`engine.js`, `board.js`), drawn with three.js.
 
-- **3D game mode (the real game):** in `/clue/`, create a room and choose **3D game**. Same rules and room as the full game; the 3D board replaces the flat map, and the existing screens (cards, suggest, answer, notes, accusation) sit over it. Taps on glowing squares and rooms go through the same move as the flat map. If WebGL is missing the room shows the flat map.
+- **3D game mode (the real game):** in `/clue/`, create a room and choose **3D game**. The 3D board replaces the flat map, and the existing screens (cards, suggest, answer, notes, accusation) sit over it. Taps on glowing squares and rooms go through the same move as the flat map. If WebGL is missing the room shows the flat map.
 - **Play the sandbox:** `/Clue3D/` (e.g. `https://akane-asahi.github.io/play/Clue3D/`). You are Scarlett against two bots: pick Sprint, Jog or Walk, tap where to go, take secret passages, Deduce to refill. Suggestions, cards and online rooms come next.
 - **Task board:** `/Clue3D/tasks.html`. Drag cards between To do, In progress and Done.
 

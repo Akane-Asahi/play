@@ -3,6 +3,7 @@ import { JSDOM } from 'jsdom';
 import { webcrypto } from 'node:crypto';
 import { startApp } from '../clue/app.js';
 import * as E from '../clue/engine.js';
+import * as B from '../clue/board.js';
 import { FakeDb } from './fake-net.js';
 import { loadSolver } from './load-solver.js';
 const S = loadSolver();
@@ -24,11 +25,11 @@ function open(db, uid, query) {
 }
 const clean = (cs) => cs.forEach((c) => assert.equal(c.msg(), '', c.uid + ' sees: ' + c.msg()));
 
-async function lobby(db, humans, bots, names, mode) {
+async function lobby(db, humans, bots, names) {
   names = names || {};
   const host = open(db, humans[0]);
   await wait(5);
-  host.type('name', names[humans[0]] || 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk][data-m="' + (mode || 'fast') + '"]'); await wait(10);
+  host.type('name', names[humans[0]] || 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk]'); await wait(10);
   const code = host.app.state().roomCode;
   assert.match(code, /^[A-Z0-9]{5}$/);
   assert(host.q('#share').value.endsWith('?room=' + code));
@@ -51,6 +52,21 @@ async function lobby(db, humans, bots, names, mode) {
   return { cs, code, host };
 }
 
+// Skip the walking: the player on turn is put into room k, ready to suggest (their notes sheet is opened).
+function standSync(db, code, k, who) {
+  const path = 'rooms/' + code + '/game', g = db.read(path), turn = who || g.turn;
+  db.write(path, { ...g, turn, phase: 'suggest', pos: { ...g.pos, [turn]: B.inRoom(k || 0) }, mv: { p: turn, c: 'w', n: 1 } });
+  db.notify();
+  return turn;
+}
+async function stand(db, code, cs, k, who) {
+  const turn = standSync(db, code, k, who);
+  await wait(20);
+  const me = cs.find((c) => c.uid === turn);
+  if (!me.q('.sheet')) me.click('[data-act=sheet][data-s=notes]');
+  return me;
+}
+
 // One step for a human: do whatever the screen offers. `plan` can override the turn move.
 function act(c, plan) {
   const tap = c.q('.fc.tap');
@@ -58,6 +74,13 @@ function act(c, plan) {
   if (c.q('[data-act=pass]')) return c.click('[data-act=pass]');
   if (c.q('[data-act=next]')) return c.click('[data-act=next]');
   if (c.q('[data-act=end]')) return c.click('[data-act=end]');
+  const want = plan && plan(c);
+  if (want && want.accuse && c.q('[data-act=accuse-open]')) {      // a scripted accusation: any room can be named
+    c.click('[data-act=accuse-open]');
+    if (!c.q('.sheet')) c.click('[data-act=sheet][data-s=notes]');
+    [0, 1, 2].forEach((k) => c.click(c.qa('[data-act=pick][data-k="' + k + '"]').find((o) => +o.dataset.c === want.cards[k])));
+    c.click('[data-act=accuse]'); return c.click('[data-act=accuse-yes]');
+  }
   const cardBtns = c.qa('[data-act=card]').filter((x) => !x.disabled);
   if (c.q('.sheet') && c.q('[data-act=deduce]') && !cardBtns.length) return c.click('.sheet .sx');   // the movement buttons hide while Notes is open
   if (c.q('[data-act=deduce]') && cardBtns.length) {          // my move: Deduce now and then when it is open, else pick a card, then a square
@@ -73,16 +96,10 @@ function act(c, plan) {
   if (c.q('[data-act=suggest]')) {
     if (c.q('.iso')) {                                  // full game: the room is the one I am standing in
       if (!c.q('.sheet')) c.click('[data-act=sheet][data-s=notes]');
-      [0, 1].forEach((k) => { const o = c.qa('[data-act=pick][data-k="' + k + '"]'); c.click(o[Math.floor(Math.random() * o.length)]); });
+      [0, 1].forEach((k) => { const o = c.qa('[data-act=pick][data-k="' + k + '"]'); c.click((want && o.find((x) => +x.dataset.c === want.cards[k])) || o[Math.floor(Math.random() * o.length)]); });
       return c.click('[data-act=suggest]');
     }
-    const want = plan && plan(c);
-    [0, 1, 2].forEach((k) => {
-      const opts = c.qa('[data-act=pick][data-k="' + k + '"]');
-      c.click(want ? opts.find((o) => +o.dataset.c === want.cards[k]) : opts[Math.floor(Math.random() * opts.length)]);
-    });
-    if (want && want.accuse) { c.click('[data-act=accuse]'); return c.click('[data-act=accuse-yes]'); }
-    return c.click('[data-act=suggest]');
+    return null;
   }
   return null;
 }
@@ -105,7 +122,9 @@ async function play(db, cs, code, plan, until) {
   const hands = db.read('rooms/' + code + '/hands'), env = db.read('rooms/' + code + '/secret/envelope');
   assert.equal(Object.keys(hands).length, 4);
   cs.forEach((c) => assert.deepEqual(c.app.state().myHand, hands[c.uid], 'each player sees exactly their own hand'));
+  cs[1].click('[data-act=sheet][data-s=notes]');
   assert(cs[1].text().includes('Your notes') && cs[1].q('table.nt.manual') && cs[1].q('.rd'), 'game screen with a hand-filled notes sheet');
+  cs[1].click('.sheet .sx');
   assert(!cs[1].q('.nt .pc'), 'no calculated percentages for other names');
   const g = await play(db, cs, code);
   await wait(20);
@@ -117,6 +136,7 @@ async function play(db, cs, code, plan, until) {
     assert.deepEqual(names, env.map((x) => D0.CARDS[x]).sort(), 'finale shows the three envelope cards');
     assert(c.qa('.ecin').length === 3 && c.q('[data-act=home]'), 'folder with three cards and a Home button');
     assert.equal(c.q('.ftag').textContent, 'Case #' + code, 'room number written on the folder tab');
+    c.click('[data-act=sheet][data-s=turns]');
     assert.equal(c.qa('table.tt tr.r').length, g.log.length, 'turn log shows every entry');
   });
   // a reload of a guest goes straight back into the game
@@ -159,6 +179,7 @@ async function play(db, cs, code, plan, until) {
   assert(pick.some((c) => h1hand.includes(c)), 'h1 holds at least one picked card');
   let eyes = 0, asks = 0;
   g = await play(db, cs, code, (c) => (c.uid === 'h2' ? { cards: pick } : null), (x) => {
+    if (x.turn === 'h2' && x.phase === 'move') standSync(db, code, pick[2] - D.CS[2], 'h2');      // walk straight into the room of the third card
     if (x.phase === 'answer' && x.cur.by === 'h2' && x.cur.order[x.cur.i] === 'h1' && cs[0].q('.fc.tap')) { asks++; if (cs[0].q('.fc .seen')) eyes++; }
     return x.log && x.log.filter((e) => e.t === 's' && e.by === 'h2').length >= 3;
   });
@@ -175,8 +196,9 @@ async function play(db, cs, code, plan, until) {
   const D = S.makeDeck(S.EDITIONS[0]);
   const h2 = db.read('rooms/' + code + '/hands/h2'), h3 = db.read('rooms/' + code + '/hands/h3');
   const mine = db.read('rooms/' + code + '/hands/h1');
-  const cat = (k) => (h2.find((c) => D.catOf(c) === k) ?? (D.CS[k] + 0));
-  const cards = [0, 1, 2].map((k) => { const own = mine.filter((c) => D.catOf(c) === k); return h2.find((c) => D.catOf(c) === k) ?? [...Array(D.SZ[k])].map((_, i) => D.CS[k] + i).find((c) => !mine.includes(c)); });
+  const k = [0, 1, 2].find((x) => h2.some((c) => D.catOf(c) === x));      // h2 holds a card of this kind: she will show it
+  const cards = [0, 1, 2].map((x) => (x === k ? h2.find((c) => D.catOf(c) === x) : [...Array(D.SZ[x])].map((_, i) => D.CS[x] + i).find((c) => !mine.includes(c))));
+  await stand(db, code, cs, k === 2 ? cards[2] - D.CS[2] : 0);
   let g = await play(db, cs, code, (c) => (c.uid === 'h1' ? { cards } : null), (x) => x.phase === 'end');
   await wait(10);
   assert.equal(g.log.length, 1);
@@ -197,6 +219,7 @@ async function play(db, cs, code, plan, until) {
   const sir = db.read('rooms/' + code + '/hands/bot-sir'), h1 = db.read('rooms/' + code + '/hands/h1');
   const k = [0, 1, 2].find((x) => sir.some((c) => D.catOf(c) === x));
   const cards = [0, 1, 2].map((x) => (x === k ? sir.find((c) => D.catOf(c) === x) : D.CS[x] + (h1.some((c) => c === D.CS[x]) ? 1 : 0)));
+  await stand(db, code, cs, k === 2 ? cards[2] - D.CS[2] : 0, 'h2');
   await play(db, cs, code, (c) => (c.uid === 'h2' ? { cards } : null), (x) => x.phase === 'end' && x.turn === 'h2');
   await wait(20);
   assert(cs[1].q('.bigcard.shownc'), 'guest asker sees the card a bot showed');
@@ -208,6 +231,7 @@ async function play(db, cs, code, plan, until) {
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h2: ' telot ' });
   const [host, tel, other] = cs;
+  cs.forEach((c) => c.click('[data-act=sheet][data-s=notes]'));
   assert(tel.q('table.nt:not(.manual)') && tel.q('.nt .pc') && !tel.q('.rd'), 'Telot sees the calculation');
   assert(!other.q('.nt .pc') && other.q('.rd') && !host.q('.nt .pc'), 'others see only the hand-filled sheet');
   const cellOf = (b) => b.dataset.c + ':' + b.dataset.o;
@@ -229,6 +253,7 @@ async function play(db, cs, code, plan, until) {
   const again = open(db, 'h3', '?room=' + code);
   again.win.localStorage.setItem('clues-notes-' + code + '-h3', JSON.stringify(saved));
   await wait(20);
+  again.click('[data-act=sheet][data-s=notes]');
   assert.deepEqual(again.qa('.rd.n.on').map(cellOf), [Bc], 'notes come back after a reload');
   console.log('F ok: Telot gets the calculation, others get a hand-filled sheet');
 }
@@ -236,16 +261,15 @@ async function play(db, cs, code, plan, until) {
 {
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], []);
-  const g = db.read('rooms/' + code + '/game');
-  const me = cs.find((c) => c.uid === g.turn), other = cs.find((c) => c.uid !== g.turn);
-  assert(me.q('.float [data-act=suggest]').disabled, 'Suggest waits until three cards are chosen');
+  const me = await stand(db, code, cs, 0), other = cs.find((c) => c.uid !== me.uid);
+  assert(me.q('[data-act=suggest]').disabled, 'Suggest waits until a suspect and a weapon are chosen');
   assert(!me.q('.card.act [data-act=pick]') && !me.q('.card.act .chip'), 'no card names in the Your turn section');
   assert(!me.q('.plist') && !/\bPlayers\b/.test(me.text()), 'no Players section');
-  assert(!other.q('.float [data-act=suggest]') && !other.q('.float [data-act=end]'), 'only the player on turn has the turn buttons');
+  assert(!other.q('[data-act=suggest]') && !other.q('[data-act=end]'), 'only the player on turn has the turn buttons');
   assert(other.q('.float [data-act=req-accuse]'), 'everyone else still has the Final Accusation button');
-  [0, 1, 2].forEach((k) => me.click(me.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
-  assert.equal(me.qa('.nt tr.sel').length, 3, 'chosen cards are highlighted in the notes');
-  assert(!me.q('.float [data-act=suggest]').disabled);
+  [0, 1].forEach((k) => me.click(me.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
+  assert.equal(me.qa('.nt tr.sel').length, 3, 'chosen cards are highlighted in the notes (the room is already the one I am in)');
+  assert(!me.q('[data-act=suggest]').disabled);
   me.click('tr.sel td[data-act=pick]');                 // tap again to unchoose
   assert.equal(me.qa('.nt tr.sel').length, 2);
   // players list: mark one card for the other player, open the list
@@ -268,10 +292,9 @@ async function play(db, cs, code, plan, until) {
 {
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], []);
-  const g0 = db.read('rooms/' + code + '/game');
-  const mover = cs.find((c) => c.uid === g0.turn), watcher = cs.find((c) => c.uid !== g0.turn && c.uid !== cs.find((x) => x.uid !== g0.turn).uid) || cs.find((c) => c.uid !== g0.turn);
+  const mover = await stand(db, code, cs, 0), watcher = cs.find((c) => c.uid !== mover.uid);
   assert(!watcher.q('.modal'), 'no pop-up before anything happens');
-  [0, 1, 2].forEach((k) => mover.click(mover.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
+  [0, 1].forEach((k) => mover.click(mover.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
   mover.click('[data-act=suggest]'); await wait(10);
   assert(watcher.q('.modal .fan'), 'asked players and watchers get a pop-up with the cards');
   // let everybody answer, never tapping Next turn
@@ -288,9 +311,9 @@ async function play(db, cs, code, plan, until) {
 // I: the full game: movement cards, walking the mansion, suggesting only in the room you are in
 {
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2'], ['Sir', 'Dada'], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2'], ['Sir', 'Dada'], null);
   let g = db.read('rooms/' + code + '/game');
-  assert(g.mode === 'full' && g.phase === 'move' && Object.keys(g.pos).length === 4 && g.cards[g.turn].s === 3, 'full game starts at the move step with full hands');
+  assert(g.phase === 'move' && Object.keys(g.pos).length === 4 && g.cards[g.turn].s === 3, 'the game starts at the move step with full hands');
   const me = cs.find((c) => c.uid === g.turn);
   assert(me.q('.iso') && me.qa('.iso .pawn').length === 4 && !me.q('[data-act=suggest]'), 'board with four pawns, no suggesting from the corridor');
   assert(!me.q('.die') && !me.q('[data-act=roll]') && !/dice/i.test(me.text()), 'no dice anywhere');
@@ -310,6 +333,7 @@ async function play(db, cs, code, plan, until) {
   const db = new FakeDb();
   const { cs, code } = await lobby(db, ['h1', 'h2'], ['Sir']);
   const host = cs[0], guest = cs[1];
+  host.click('#players-btn'); guest.click('#players-btn');             // Cancel game lives in the players panel
   assert(!guest.q('[data-act=cancel]'), 'only the host can cancel');
   host.click('[data-act=cancel]'); host.click('[data-act=cancel-no]');
   assert(db.read('rooms/' + code), 'Keep playing leaves the room alone');
@@ -325,7 +349,7 @@ async function play(db, cs, code, plan, until) {
   DL = { hand: false, bot: 0, none: 0, min: 250 };
   const db = new FakeDb();
   const host = open(db, 'h1'); await wait(5);
-  host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk][data-m=fast]'); await wait(10);
+  host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk]'); await wait(10);
   const code = host.app.state().roomCode;
   host.click('[data-act=bot][data-n=Sir]'); await wait(5);
   const h2 = open(db, 'h2', '?room=' + code); await wait(5);
@@ -333,7 +357,10 @@ async function play(db, cs, code, plan, until) {
   host.click('[data-act=start]'); await wait(20);
   assert.equal(db.read('rooms/' + code + '/game').turn, 'h1');
   const hand2 = db.read('rooms/' + code + '/hands/h2').concat(db.read('rooms/' + code + '/hands/bot-sir'));   // nobody can show a card: Sir and Hana both pass
-  [0, 1, 2].forEach((k) => { const o = host.qa('tr.pk td[data-act=pick][data-k="' + k + '"]'); host.click(o.find((x) => !hand2.includes(+x.dataset.c)) || o[0]); });
+  const rc0 = db.read('rooms/' + code + '/game').rc0;
+  let room = 0; while (room < 8 && hand2.includes(rc0 + room)) room++;          // a room whose card neither of them holds
+  await stand(db, code, [host, h2], room);
+  [0, 1].forEach((k) => { const o = host.qa('tr.pk td[data-act=pick][data-k="' + k + '"]'); host.click(o.find((x) => !hand2.includes(+x.dataset.c)) || o[0]); });
   host.click('[data-act=suggest]'); await wait(60);
   // Sir (a bot) has already answered for real, but Hana still sees him as the one thinking
   assert.equal(db.read('rooms/' + code + '/game').cur.i, 1, 'the bot has moved on');
@@ -348,21 +375,23 @@ async function play(db, cs, code, plan, until) {
   await wait(300);
   assert.equal(h2.q('.mcard .ci.on .cp').textContent, 'You', 'then it is her turn');
   h2.click('[data-act=pass]'); await wait(300);
-  assert.equal(db.read('rooms/' + code + '/game').phase, 'end');
+  assert.equal(db.read('rooms/' + code + '/game').phase, 'move', 'nobody showed a card: the turn goes back to moving');
   for (let i = 0; i < 60 && !(host.q('[data-act=next]') && h2.q('[data-act=next]')); i++) await wait(50);
   assert.equal(h2.q('.mcard .ci.on .cp').textContent, 'You', 'the result ends on the last player asked, in the white pill');
   assert.equal((h2.q('.mcard .ci.on .cl .ln') || h2.q('.mcard .ci.on .cl')).textContent, 'Passed', 'with what they did');
   assert(h2.q('.mcard .fan').compareDocumentPosition(h2.q('.mcard .car')) & 4, 'and names are still under the cards');
   assert.equal(typeof db.read('rooms/' + code + '/players/h2/hold'), 'number', 'Hana is holding the game');
+  const { again, ...gEnd } = db.read('rooms/' + code + '/game');             // nobody showed, so the turn would go back to moving: close it as a normal turn end instead
+  db.write('rooms/' + code + '/game', { ...gEnd, phase: 'end' }); db.notify(); await wait(30);
   host.click('[data-act=next]'); host.click('[data-act=end]'); await wait(30);
   const g1 = db.read('rooms/' + code + '/game');
   assert.equal(g1.turn, 'bot-sir');
   await wait(500);                                          // Sir would have moved long ago, if nobody was reading
   const g2 = db.read('rooms/' + code + '/game');
-  assert(g2.turn === 'bot-sir' && g2.phase === 'suggest' && (g2.log || []).length === 1, 'the bot waits for Hana to tap Next turn: ' + JSON.stringify(g2));
+  assert(g2.turn === 'bot-sir' && g2.phase === 'move' && (g2.log || []).length === 1, 'the bot waits for Hana to tap Next turn: ' + JSON.stringify(g2));
   h2.click('[data-act=next]'); await wait(80);
   const g3 = db.read('rooms/' + code + '/game');
-  assert(g3.phase === 'answer' || (g3.log || []).length === 2, 'then the bot plays');
+  assert(JSON.stringify(g3) !== JSON.stringify(g2), 'then the bot plays');
   assert.equal(db.read('rooms/' + code + '/players/h2/hold'), null, 'Hana lets go of the game');
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   console.log('K ok: states last a minimum, names under the cards, bots wait for Next turn');
@@ -370,7 +399,7 @@ async function play(db, cs, code, plan, until) {
 // L: when nobody could show a card, the player can move or make a final accusation
 {
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const g0 = db.read('rooms/' + code + '/game');
   const me = cs.find((c) => c.uid === g0.turn);
   assert(me.q('[data-act=deduce]') && me.q('[data-act=accuse-open]'), 'Final Accusation is always there on your own turn');
@@ -389,7 +418,7 @@ async function play(db, cs, code, plan, until) {
 // M: anyone can ask for a final accusation at any time; they are asked when the turn in progress is over
 {
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const g0 = db.read('rooms/' + code + '/game');
   const me = cs.find((c) => c.uid === g0.turn), w = cs.find((c) => c.uid !== g0.turn);
   const b = w.q('.float [data-act=req-accuse]');
@@ -432,7 +461,7 @@ async function play(db, cs, code, plan, until) {
   assert(db.read('roomIndex/' + oldCode) > 0 && db.read('roomIndex/' + keepCode) > 0, 'every room is indexed');
   db.write('roomIndex/' + oldCode, Date.now() - 1000);                        // its time is up
   const fresh = open(db, 'n1'); await wait(5);
-  fresh.type('name', 'New'); fresh.click('[data-act=create]'); fresh.click('[data-act=mk][data-m=fast]'); await wait(20);
+  fresh.type('name', 'New'); fresh.click('[data-act=create]'); fresh.click('[data-act=mk]'); await wait(20);
   assert.equal(db.read('rooms/' + oldCode), null, 'the old room is gone');
   assert.equal(db.read('roomIndex/' + oldCode), null, 'and its index entry');
   assert(db.read('rooms/' + keepCode), 'a recent room is left alone');
@@ -455,7 +484,7 @@ async function play(db, cs, code, plan, until) {
   assert(near(db.read('roomIndex/' + code), 3), 'back in the lobby: 3 hours again');
   console.log('L2 ok: running 24h, finished 2h, lobby 3h');
 }
-// O: 3D game mode: same game as the full game, chosen in the lobby, drawn by the 3D board view
+// O: the 3D game: the only kind of room, drawn by the 3D board view
 {
   const db = new FakeDb();
   const views = new Map(), calls = [];
@@ -464,24 +493,22 @@ async function play(db, cs, code, plan, until) {
     views.set(doc, { onMove });
     return { el, update: (st) => calls.push(st), reset: () => calls.push('reset') };
   } });
-  // the create screen offers three kinds of game
+  // the create screen offers the 3D game and a link to the real-table tracker, nothing else
   const probe = open(db, 'p1'); await wait(5);
   probe.type('name', 'Pat'); probe.click('[data-act=create]');
-  assert.deepEqual(probe.qa('[data-act=mk]').map((b) => b.dataset.m), ['fast', 'full', '3d'], 'Fast, Full and 3D to choose from');
-  // the host can switch a lobby to 3D, and everybody sees it
+  assert.deepEqual(probe.qa('.modes .mode').map((b) => b.querySelector('b').textContent), ['3D game', 'Offline'], 'only the 3D game and Offline to choose from');
+  assert(!/Fast game|Full game/.test(probe.text()), 'no Fast or Full game');
   const host = open(db, 'h1'); await wait(5);
-  host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk][data-m="fast"]'); await wait(10);
+  host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk]'); await wait(10);
   const code = host.app.state().roomCode;
   host.click('[data-act=bot][data-n=Sir]'); await wait(5); host.click('[data-act=bot][data-n=Dada]'); await wait(5);
   const h2 = open(db, 'h2', '?room=' + code); await wait(5);
   h2.type('name', 'Hana'); h2.click('[data-act=join]'); await wait(10);
   const cs = [host, h2];
-  cs[0].click('[data-act=setmode][data-m="3d"]'); await wait(10);
-  assert.equal(db.read('rooms/' + code + '/meta/mode'), '3d');
-  assert(cs[0].q('[data-act=setmode][data-m="3d"].on') && /3D game/.test(cs[1].text()), 'the lobby shows the 3D game');
+  assert(!cs[0].q('[data-act=setmode]') && /3D game/.test(cs[1].text()), 'there is no game type to switch in the lobby; guests are told it is a 3D game');
   cs[0].click('[data-act=start]'); await wait(30);
   let g = db.read('rooms/' + code + '/game');
-  assert(g.mode === 'full' && g.phase === 'move' && Object.keys(g.pos).length === 4, 'a 3D game is a full game underneath');
+  assert(g.phase === 'move' && Object.keys(g.pos).length === 4, 'the game starts at the move step');
   const me = cs.find((c) => c.uid === g.turn);
   assert(me.q('#b3d-host #fake3d') && !me.q('.iso'), 'the 3D view replaces the flat map');
   const first = calls.find((c) => c !== 'reset');
@@ -498,7 +525,7 @@ async function play(db, cs, code, plan, until) {
   // no WebGL (or the files do not load): the same room shows the flat map instead
   L3D = async () => { throw new Error('no WebGL'); };
   const db2 = new FakeDb();
-  const b = await lobby(db2, ['h1', 'h2'], ['Sir'], null, '3d');
+  const b = await lobby(db2, ['h1', 'h2'], ['Sir'], null);
   await wait(30);                                                   // lobby() already started the game
   assert(b.cs.every((c) => c.q('.iso') && !c.q('#b3d-host')), 'falls back to the flat map');
   L3D = undefined;
@@ -507,7 +534,7 @@ async function play(db, cs, code, plan, until) {
 // P: Stamina & Pace: public counts, buttons, glow without spending, Deduce lock, refill pop-up, Tired
 {
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const path = 'rooms/' + code + '/game';
   let g = db.read(path);
   const me = cs.find((c) => c.uid === g.turn), other = cs.find((c) => c.uid !== g.turn);
@@ -558,7 +585,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' });
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands');
   const tel = cs[0], oth = cs[1];
   const g = db.read(path), pids = Object.keys(hands);
@@ -580,7 +607,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' });
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands');
   const tel = cs[0], oth = cs[1];
   const g = db.read(path), A = oth.uid;
@@ -609,7 +636,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const host = cs[0];
   host.click('[data-act=sheet][data-s=notes]'); await wait(10);
   assert(host.q('.sheet'), 'notes open during the game');
@@ -622,7 +649,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' });
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands'), tel = cs[0], oth = cs[1], g = db.read(path);
   const D0 = S.makeDeck(S.EDITIONS[S.EDITIONS.findIndex((e) => e.id === db.read('rooms/' + code + '/meta/edition'))]);
   const mine = hands[tel.uid][0], k = D0.catOf(mine), pick = (kk) => hands[tel.uid].find((c) => D0.catOf(c) === kk) != null ? hands[tel.uid].find((c) => D0.catOf(c) === kk) : D0.CS[kk];
@@ -637,7 +664,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' });
   const path = 'rooms/' + code + '/game', hands = db.read('rooms/' + code + '/hands'), tel = cs[0], oth = cs[1], g = db.read(path);
   const D0 = S.makeDeck(S.EDITIONS[S.EDITIONS.findIndex((e) => e.id === db.read('rooms/' + code + '/meta/edition'))]);
   const mine = hands[tel.uid], cats = [0, 1, 2].filter((k) => mine.some((c) => D0.catOf(c) === k));
@@ -652,33 +679,28 @@ async function play(db, cs, code, plan, until) {
   }
   console.log('W ok: 🛡️ safest-card marker for Telot');
 }
-// X: Telot's summary card: best to ask (left), counts (middle, no "left"), best guess (right)
+// X: Telot's summary card: best to ask in my room (left), counts (middle, no "left"), best question anywhere (right)
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
   const { cs } = await lobby(db, ['h1', 'h2', 'h3'], [], { h1: 'Telot' });
   const tel = cs[0], oth = cs[1];
+  tel.click('[data-act=sheet][data-s=notes]'); oth.click('[data-act=sheet][data-s=notes]'); await wait(10);
   const sec = tel.q('.sum3');
   assert(sec, 'summary card has three sections');
   assert(/^\d+ · \d+ · \d+$/.test(sec.querySelector('.mid').textContent.trim()) && !/left/i.test(sec.textContent.replace(/Best guess|Envelope solved/g, '')), 'counts only, in the middle');
   assert(/Best to ask/.test(sec.querySelector('.ask').textContent), 'ask section on the left');
-  assert.equal(sec.querySelectorAll('.ask b').length, 3, 'a suspect, a weapon and a room to ask about (2D game: any room)');
-  assert(/Next best to ask/.test(sec.querySelector('.guess').textContent), '2D game: the runner-up question on the right');
   assert(!oth.q('.sum3'), 'others do not get it');
-  // 3D/map game: the room I stand in decides
-  const db2 = new FakeDb();
-  const L = await lobby(db2, ['h1', 'h2', 'h3'], [], { h1: 'Telot' }, 'full');
-  const t2 = L.cs[0];
-  t2.click('[data-act=sheet][data-s=notes]'); await wait(10);
-  assert(/Walk into a room first/.test(t2.q('.sum3 .ask').textContent), 'on the street: no room to ask from yet');
-  assert(/Best to ask anywhere/.test(t2.q('.sum3 .guess').textContent) && t2.qa('.sum3 .guess b').length === 3, 'right side: the best question anywhere');
+  // the room I stand in decides the left side
+  assert(/Walk into a room first/.test(sec.querySelector('.ask').textContent), 'on the street: no room to ask from yet');
+  assert(/Best to ask anywhere/.test(sec.querySelector('.guess').textContent) && sec.querySelectorAll('.guess b').length === 3, 'right side: the best question anywhere');
   console.log('X ok: Best to ask / counts / best guess');
 }
 // Z: the result of a suggestion comes as a bubble above the Final Accusation panel, then sinks away
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 150 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const path = 'rooms/' + code + '/game', g = db.read(path), A = cs[1].uid, B = cs[2].uid, watcher = cs[0];
   const hands = db.read('rooms/' + code + '/hands'), cards = [0, 1, 2].map((k) => 0 + k);
   db.write(path, { ...g, turn: A, phase: 'end', cur: null, log: [...(g.log || []), { t: 's', by: A, cards: [0, 7, 12], resp: [{ p: B, r: 'showed' }] }] });
@@ -696,7 +718,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const me = cs[0], path = 'rooms/' + code + '/game', g = db.read(path);
   db.write(path, { ...g, turn: me.uid, phase: 'suggest', pos: { ...g.pos, [me.uid]: -(3 + 1) }, mv: { p: me.uid, c: 'j', n: 1 } }); db.notify(); await wait(30);
   me.click('[data-act=sheet][data-s=notes]'); await wait(20);
@@ -714,7 +736,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: true, handSpeed: 0.03, bot: 0, none: 0, min: 0, slide: 0, bubble: 40 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'fast');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const hands = db.read('rooms/' + code + '/hands'), D0 = S.makeDeck(S.EDITIONS[S.EDITIONS.findIndex((e) => e.id === db.read('rooms/' + code + '/meta/edition'))]);
   cs.forEach((c) => {
     const flow = c.q('.hcard .cflow');
@@ -737,7 +759,7 @@ async function play(db, cs, code, plan, until) {
 {
   DL = { hand: false, bot: 0, none: 0, min: 0, slide: 60 };
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const me = cs.find((c) => c.uid === db.read('rooms/' + code + '/game').turn);
   assert(me.qa('.stam').length === 3, 'movement buttons before opening');
   me.click('[data-act=sheet][data-s=turns]'); await wait(10);
@@ -755,7 +777,7 @@ async function play(db, cs, code, plan, until) {
 // R: Suggest closes the notes table
 {
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null, 'full');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const path = 'rooms/' + code + '/game';
   let g = db.read(path);
   const me = cs.find((c) => c.uid === g.turn);
@@ -785,7 +807,7 @@ async function play(db, cs, code, plan, until) {
   c.click('[data-act=create]'); await wait(10);
   assert(c.msg().length > 0 && !c.q('#edition'), 'Create room needs a name first');
   c.type('name', 'Zed'); c.click('[data-act=create]'); await wait(10);
-  assert(c.q('#edition') && c.qa('[data-act=mk]').length === 3 && c.q('#name'), 'Create room opens the edition and the kinds of game, name stays');
+  assert(c.q('#edition') && c.qa('[data-act=mk]').length === 1 && c.qa('.modes .mode').length === 2 && c.q('#name'), 'Create room opens the edition and the two kinds of game (3D game, Offline), name stays');
   c.click('.homepanel .px'); await wait(10);
   assert(!c.q('#edition'), 'the cross closes it');
   c.click('[data-act=join]'); await wait(10);
@@ -796,7 +818,7 @@ async function play(db, cs, code, plan, until) {
 {
   const db = new FakeDb();
   const host = open(db, 'h1'); await wait(5);
-  host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk][data-m=fast]'); await wait(10);
+  host.type('name', 'Hosty'); host.click('[data-act=create]'); host.click('[data-act=mk]'); await wait(10);
   const code = host.app.state().roomCode;
   const gst = open(db, 'h2', '?room=' + code); await wait(5);
   gst.type('name', 'Gus'); gst.click('[data-act=join]'); await wait(10);
@@ -813,7 +835,7 @@ async function play(db, cs, code, plan, until) {
 // AN: a card shown to me is ticked in my hand-filled notes for that player and crossed for everyone else
 {
   const db = new FakeDb();
-  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], {}, '3d');
+  const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], {});
   const [host, , me] = cs;
   const ord = db.read('rooms/' + code + '/game/order') || cs.map((c) => c.uid);
   const hostHand = db.read('rooms/' + code + '/hands/h1');

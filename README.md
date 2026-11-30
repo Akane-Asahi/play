@@ -60,33 +60,30 @@ npm test
 - `clue/table/index.html`: the real-table tracker (bookkeeping only, works offline after load)
 - `database.rules.json`: the Realtime Database rules (repo root)
 
-## Fast game and full game
+## The game
 
-When you create a room you pick the kind of game (the host can still switch it in the lobby):
+When you create a room you choose between the **3D game** and **Offline** (the table tracker, below). There are no other game types.
 
-- **Your cards pop-up:** when a game starts, every player gets a "Your cards" pop-up with their hand as a looping carousel: drag or swipe sideways (or use the arrow keys), tap a side card to bring it forward, "Got it" closes it. It shows once per game.
-- **Fast game** – cards only: take turns making suggestions.
-- **Full game** – an isometric mansion (`clue/board.js`, drawn by `clue/boardview.js`). No dice: every player holds
+- **3D game** – a mansion of 9 rooms (`clue/board.js`), drawn in 3D (see below). If a phone cannot do WebGL, the same game is shown on a flat isometric map (`clue/boardview.js`). No dice: every player holds
   public movement cards, **Stamina & Pace**: 3 Sprint (up to 10 spaces), 5 Jog (6) and 4 Walk (3). Press a card to see
   where it reaches; it is spent when you tap the square or room. A suggestion can only be made in the room you walk into.
   Corner rooms have secret passages, which are free. With every card used you are Tired and move 2 spaces a turn.
   **Deduce** refills (+1 Sprint, +2 Jog, +2 Walk) but costs the whole turn, and is locked until one kind has run out.
   Pawns in corridors block the way. Bots spend cards and Deduce according to a personality (`PERSONAS` in `clue/engine.js`).
-- **3D game** – the full game with the mansion in 3D (see below).
+- **Your cards pop-up:** when a game starts, every player gets a "Your cards" pop-up. The title sits alone in the middle, moves up, and the cards come up one by one from the bottom, pause, and slide left. Then you can drag or swipe sideways (or use the arrow keys) to look through them as a loop; tapping a side card brings it forward. "Got it" closes it. It shows once per game.
 
-## Real table (bookkeeping only)
+## Offline (bookkeeping only)
 
 Playing Clue with a real board and real cards? Open `/clue/table/` (the link under Join room on the first page, or
-**Real table** under "What kind of game?"). It is the Clues tracker from the Akane-Asahi/clue repo: no room, no
+**Offline** under "What kind of game?"). It is the Clues tracker from the Akane-Asahi/clue repo: no room, no
 Firebase, nothing shared. One phone logs every suggestion, who said none, who showed and who refused, and works out
 what can still be in the envelope. The game is saved on that device under its own keys (`clues-table-*`), so it never
 mixes with the standalone tracker's saved game. It reuses `clue/solver.js` and `clue/portraits.js`.
 
 ## Clues 3D (in progress)
 
-A 3D version of the full game with a toy-diorama look lives in `Clue3D/`, drawn with three.js and still with no build step.
+The 3D board with a toy-diorama look lives in `Clue3D/`, drawn with three.js and still with no build step.
 
-- **3D game mode:** when creating a room in `/clue/`, choose **3D game** next to Fast game and Full game. It is the full game
-  (same rules, same room, same Firebase) with the mansion drawn in 3D. If a phone cannot do WebGL, that room shows the flat map.
+- **3D game:** when creating a room in `/clue/`, choose **3D game**. The mansion is drawn in 3D (same rules, same room, same Firebase). If a phone cannot do WebGL, that room shows the flat map.
 - **Sandbox:** `/Clue3D/` is a single-device sandbox (you against two bots) used to try the look.
 - The plan and progress are on the task board at `Clue3D/tasks.html`. See `Clue3D/README.md`.

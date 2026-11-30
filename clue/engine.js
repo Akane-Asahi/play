@@ -10,8 +10,8 @@
 //   out:  { pid: true }              players who made a wrong accusation (they still answer)
 //   over: { winner, envelope, byDefault? }
 //
-//   Full game only (a board and Stamina & Pace cards, see board.js and the cards section below):
-//   mode: 'full', rc0: index of the first room card
+//   The board and Stamina & Pace cards (see board.js and the cards section below):
+//   rc0: index of the first room card
 //   phase: also 'move' (the start of a turn: play a card, take a passage, Deduce, or stay)
 //   pos:  { pid: square | -(room + 1) }
 //   cards: { pid: { s, j, w } }      Sprint / Jog / Walk cards left, public
@@ -39,18 +39,14 @@ export function nextActive(game, order, from) {
   return null;
 }
 
-export const isFull = (game) => !!game && game.mode === 'full';
-const turnStart = (game) => (isFull(game) ? 'move' : 'suggest');
-
-// opts: { mode: 'full', rc0 } for the board game; nothing for the fast game.
+// opts: { rc0 }, the index of the first room card.
 export function newGame(order, opts) {
-  if (!opts || opts.mode !== 'full') return { turn: order[0], phase: 'suggest' };
   const pos = {}, cards = {};
   order.forEach((p, i) => { pos[p] = B.STARTS[i % B.STARTS.length]; cards[p] = freshCards(); });
-  return { turn: order[0], phase: 'move', mode: 'full', rc0: opts.rc0, pos, cards };
+  return { turn: order[0], phase: 'move', rc0: opts.rc0, pos, cards };
 }
 
-// ---- full game: Stamina & Pace cards (no dice) ----
+// ---- Stamina & Pace cards (no dice) ----
 // Every player holds movement cards, and the counts are public: 3 Sprint, 5 Jog, 4 Walk. Playing a card lets you move
 // up to that many spaces. With all three used up you are Tired and can only move 2 spaces a turn (or take a secret
 // passage). Deduce is the way to refill: it costs the whole turn, and it is locked until one kind has run out.
@@ -69,7 +65,7 @@ export const deduceHtml = (name, add) => '<h2>' + name + ' will skip this step</
   add.s + ' Sprint, ' + add.j + ' Jog, ' + add.w + ' Walks</p>';
 
 export const roomCardHere = (game, pid) => {
-  const k = isFull(game) && game.pos ? B.roomOf(game.pos[pid]) : -1;
+  const k = game.pos ? B.roomOf(game.pos[pid]) : -1;
   return k < 0 ? null : game.rc0 + k;
 };
 const uncall = (game, pid) => {
@@ -79,7 +75,7 @@ const uncall = (game, pid) => {
   if (!Object.keys(called).length) delete next.called;
   return next;
 };
-const startOfMove = (game, pid) => isFull(game) && !game.over && game.phase === 'move' && game.turn === pid;
+const startOfMove = (game, pid) => !game.over && game.phase === 'move' && game.turn === pid;
 // Called into this room by someone else's suggestion: suggest here without moving.
 export function stayIn(game, pid) {
   if (!startOfMove(game, pid)) return undefined;
@@ -97,7 +93,7 @@ export function passage(game, pid) {
 }
 // What a card would reach from where a player stands (nothing for a card they cannot play).
 export function reachWith(game, pid, card) {
-  if (!isFull(game) || !game.pos || !playable(game, pid).includes(card)) return null;
+  if (!game.pos || !playable(game, pid).includes(card)) return null;
   return B.reach(game.pos, pid, STEPS[card]);
 }
 const anyWhere = (r) => !!r && (r.cells.size > 0 || Object.keys(r.rooms).length > 0);
@@ -202,17 +198,15 @@ export function suggest(game, by, cards, order) {
   if (!game || game.over || game.phase !== 'suggest' || game.turn !== by || !validCards(cards)) return undefined;
   const i = order.indexOf(by);
   if (i < 0) return undefined;
-  if (isFull(game) && cards[2] !== roomCardHere(game, by)) return undefined;     // only the room you are in
+  if (cards[2] !== roomCardHere(game, by)) return undefined;     // only the room you are in
   const ask = [];
   for (let k = 1; k < order.length; k++) ask.push(order[(i + k) % order.length]);
   const next = { ...game, phase: 'answer', cur: { by, cards: cards.slice(), order: ask, i: 0, n: logOf(game).length } };
   delete next.mv;
-  if (isFull(game)) {                                    // the suspect named is brought into the room
-    const who = order[cards[0]];
-    if (who && who !== by && game.pos[who] !== game.pos[by]) {
-      next.pos = { ...game.pos, [who]: game.pos[by] };
-      next.called = { ...(game.called || {}), [who]: true };
-    }
+  const who = order[cards[0]];                            // the suspect named is brought into the room
+  if (who && who !== by && game.pos[who] !== game.pos[by]) {
+    next.pos = { ...game.pos, [who]: game.pos[by] };
+    next.called = { ...(game.called || {}), [who]: true };
   }
   return next;
 }
@@ -229,14 +223,14 @@ export function answer(game, pid, r) {
   if (r === 'none' && cur.i + 1 < cur.order.length) return { ...game, cur: { ...cur, resp, i: cur.i + 1 } };
   const next = { ...game, phase: 'end', log: logOf(game).concat([{ t: 's', by: cur.by, cards: cur.cards, resp }]) };
   delete next.cur;
-  // Full game: if nobody could show a card, the suggester calls again, but has to leave the room first (pick a card and move).
-  if (isFull(game) && !resp.some((x) => x.r === 'showed')) { next.phase = 'move'; next.again = true; }
+  // If nobody could show a card, the suggester calls again, but has to leave the room first (pick a card and move).
+  if (!resp.some((x) => x.r === 'showed')) { next.phase = 'move'; next.again = true; }
   return next;
 }
 
 export function endTurn(game, pid, order) {
   if (!game || game.over || game.phase !== 'end' || game.turn !== pid) return undefined;
-  const next = { ...game, phase: turnStart(game), turn: nextActive(game, order, pid) };
+  const next = { ...game, phase: 'move', turn: nextActive(game, order, pid) };
   delete next.nosug; delete next.again;
   return handoff(next, order);
 }
@@ -280,13 +274,13 @@ function closeWindow(game, order) {
   const n = { ...game, phase: game.win.phase };
   delete n.win;
   if (n.req && !Object.keys(n.req).length) delete n.req;
-  if (isOut(n, n.turn)) { n.turn = nextActive(n, order, n.turn); n.phase = turnStart(n); }
+  if (isOut(n, n.turn)) { n.turn = nextActive(n, order, n.turn); n.phase = 'move'; }
   return n;
 }
 
 export function accuse(game, pid, cards) {
   if (!game || game.over || !validCards(cards) || isOut(game, pid)) return undefined;
-  const mine = game.turn === pid && (game.phase === 'suggest' || game.phase === 'end' || (isFull(game) && game.phase === 'move'));
+  const mine = game.turn === pid && (game.phase === 'suggest' || game.phase === 'end' || game.phase === 'move');
   if (!mine && windowWho(game) !== pid) return undefined;
   const next = { ...game, phase: 'accusing', acc: { by: pid, cards: cards.slice() } };
   if (next.req && next.req[pid]) { next.req = { ...next.req }; delete next.req[pid]; if (!Object.keys(next.req).length) delete next.req; }
@@ -315,7 +309,7 @@ export function resolveAccuse(game, envelope, order) {
     if (q.length) return { ...next, phase: 'window', win: { ...game.win, q } };
     return closeWindow(next, order);
   }
-  next.phase = turnStart(game);
+  next.phase = 'move';
   delete next.nosug; delete next.again;
   next.turn = nextActive(next, order, by);
   return handoff(next, order);

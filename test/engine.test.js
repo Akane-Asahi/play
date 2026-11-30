@@ -6,7 +6,9 @@ const S = loadSolver();
 // rules: basic flow
 {
   const order = ['a', 'b', 'c'];
-  let g = E.newGame(order);
+  const B0 = await import('../clue/board.js');
+  const inRoom = (g, pid, k) => ({ ...g, phase: 'suggest', pos: { ...g.pos, [pid]: B0.inRoom(k) } });   // skip the walking: pid stands in room k
+  let g = inRoom(E.newGame(order, { rc0: 12 }), 'a', 0);
   assert.equal(E.suggest(g, 'b', [0, 6, 12], order), undefined, 'not your turn');
   g = E.suggest(g, 'a', [0, 6, 12], order);
   assert.deepEqual(g.cur.order, ['b', 'c']);
@@ -23,10 +25,10 @@ const S = loadSolver();
   g = E.resolveAccuse(g, [0, 6, 12], order);
   assert(g.out.b && !g.over); assert.equal(g.turn, 'c');
   // b still answers
-  g = E.suggest(g, 'c', [1, 7, 13], order);
+  g = E.suggest(inRoom(g, 'c', 1), 'c', [1, 7, 13], order);
   assert.deepEqual(g.cur.order, ['a', 'b']);
   g = E.answer(E.answer(g, 'a', 'none'), 'b', 'none');
-  assert.equal(g.phase, 'end');
+  assert(g.phase === 'move' && g.again, 'nobody could show a card: c calls again after leaving the room');
   // second wrong accusation leaves one player: wins by default
   g = E.resolveAccuse(E.accuse(g, 'c', [2, 8, 14]), [0, 6, 12], order);
   assert(g.over && g.over.byDefault && g.over.winner === 'a');
@@ -38,7 +40,7 @@ const S = loadSolver();
 {
   const B = await import('../clue/board.js');
   const order = ['a', 'b', 'c'];
-  const fresh = () => E.newGame(order, { mode: 'full', rc0: 12 });
+  const fresh = () => E.newGame(order, { rc0: 12 });
   let g = fresh();
   assert(g.phase === 'move' && !('dice' in g), 'a turn starts at the move step, no dice');
   assert.deepEqual(g.cards.a, { s: 3, j: 5, w: 4 }); assert.deepEqual(g.cards.c, { s: 3, j: 5, w: 4 });
@@ -171,7 +173,7 @@ const S = loadSolver();
   assert.equal(E.showAdvice(D, [s0, r0], []), D.SZ[2] > D.SZ[0] ? r0 : s0, 'with nothing shown yet, the biggest category is the safest');
   assert.equal(E.showAdvice(D, [s0, w0], []), s0, 'equal pools: the lowest card');
 }
-// full games played by bots only
+// games played by bots only
 function playGame(n, seed) {
   const ed = S.EDITIONS[seed % 2], D = S.makeDeck(ed), rng = S.mulberry32(seed);
   const order = Array.from({ length: n }, (_, i) => 'bot-' + i);
@@ -180,15 +182,19 @@ function playGame(n, seed) {
   const { envelope, hands } = E.deal(D, order, sizes, rng);
   assert.equal(new Set([].concat(envelope, ...Object.values(hands))).size, D.N, 'every card dealt once');
   const shown = {}; order.forEach((p) => { shown[p] = {}; });
-  let g = E.newGame(order), steps = 0;
+  let g = E.newGame(order, { rc0: D.CS[2] }), steps = 0;
   while (!g.over) {
-    assert(++steps < 3000, 'game should finish');
-    if (g.phase === 'suggest' || g.phase === 'end') {
+    assert(++steps < 20000, 'game should finish');
+    if (g.phase === 'move' || g.phase === 'suggest' || g.phase === 'end') {
       const p = g.turn;
       const mv = E.botThink(S, E.solverState(ed, players, order, p, hands[p], g, shown[p]), rng);
       if (mv.accuse) g = E.accuse(g, p, mv.accuse);
       else if (g.phase === 'end') g = E.endTurn(g, p, order);
-      else g = E.suggest(g, p, mv.suggest, order);
+      else if (g.phase === 'move') {
+        const a = E.botTurn(g, p, mv.suggest[2] - g.rc0, rng);
+        g = a.act === 'passage' ? E.passage(g, p) : a.act === 'deduce' ? E.deduce(g, p, order) : a.act === 'move' ? E.move(g, p, a.dest, a.card)
+          : (g.called && g.called[p] ? E.stayIn(g, p) : null) || E.move(g, p, 'stay');
+      } else g = E.suggest(g, p, mv.suggest.slice(0, 2).concat(E.roomCardHere(g, p)), order);
     } else if (g.phase === 'answer') {
       const p = E.asked(g), cur = g.cur, held = cur.cards.filter((c) => hands[p].includes(c));
       if (held.length) {
@@ -213,7 +219,7 @@ console.log('engine tests ok:', games, 'bot games, avg', Math.round(turns / game
 {
   const order = ['a', 'b', 'c'];
   const env = [0, 7, 14];
-  let g = { phase: 'end', turn: 'a', mode: 'full', log: [] };
+  let g = { phase: 'end', turn: 'a', log: [] };
   assert.equal(E.requestAccuse(g, 'a', order), undefined, 'the player on turn accuses directly');
   g = E.requestAccuse(g, 'b', order);
   assert(g.req.b && !E.requestAccuse(g, 'b', order), 'b is queued once');
@@ -235,7 +241,7 @@ console.log('engine tests ok:', games, 'bot games, avg', Math.round(turns / game
   const r2 = E.resolveAccuse(E.accuse(r, 'c', env), env, order);
   assert(r2.over && r2.over.winner === 'c', 'c is right and wins');
   // the player whose turn was next is knocked out: play moves on
-  const only = { phase: 'end', turn: 'a', mode: 'full', log: [], req: { b: true } };
+  const only = { phase: 'end', turn: 'a', log: [], req: { b: true } };
   const w2 = E.endTurn(only, 'a', order);
   const x = E.resolveAccuse(E.accuse(w2, 'b', [1, 8, 15]), env, order);
   assert(x.out.b && x.phase === 'move' && x.turn === 'c' && !x.win, 'b was next to play and is out: c plays');

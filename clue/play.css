@@ -429,3 +429,4 @@ a.mode{text-decoration:none}
 .cflow.intro{animation:none}
 .cflow.intro .cfi{transition:transform .6s cubic-bezier(.2,.9,.25,1),opacity .4s,filter .4s}
 .cflow.settling .cfi{transition:opacity .45s}
+.hcard.snap,.hcard.snap *{transition:none!important}

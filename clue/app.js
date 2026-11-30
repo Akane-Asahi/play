@@ -5,11 +5,8 @@ import * as B from './board.js';
 import { boardSvg, SEAT_COLORS } from './boardview.js';
 
 // Game modes chosen in the lobby. '3d' is the full game (same rules, same room) with the mansion drawn in 3D.
-const MODES = ['fast', 'full', '3d'];
-const modeOf = (m) => (MODES.includes(m) ? m : 'fast');
-const isBoardMode = (m) => m === 'full' || m === '3d';
 
-// load3d (optional): () => import(...) of the 3D board view. Without it, or when WebGL is missing, a 3D room shows the 2D map.
+// load3d (optional): () => import(...) of the 3D board view. Without it, or when WebGL is missing, the game shows the 2D map.
 export function startApp({ net, doc, win, delays, load3d }) {
   const S = win.ClueSolver;
   const D0 = { bot: 3000, none: 900, min: 3000, slide: 260, bubble: 6000, ...(delays || {}) };   // min: how long each state stays on screen
@@ -120,14 +117,14 @@ export function startApp({ net, doc, win, delays, load3d }) {
       }
     } catch (e) { /* cleaning up is best effort */ }
   }
-  async function createRoom(mode) {
+  async function createRoom() {
     const name = needName();
     uid = await net.signIn();
     await sweep();
     let code = randomCode();
     for (let i = 0; i < 5 && (await net.get('rooms/' + code + '/meta')); i++) code = randomCode();
     await net.update('rooms/' + code, {
-      'meta/host': uid, 'meta/edition': ui.edition, 'meta/status': 'lobby', 'meta/helper': true, 'meta/mode': modeOf(mode), 'meta/createdAt': Date.now(),
+      'meta/host': uid, 'meta/edition': ui.edition, 'meta/status': 'lobby', 'meta/helper': true, 'meta/createdAt': Date.now(),
       ['players/' + uid]: { name, seat: 0, bot: false },
     });
     await setExpiry(code, 'lobby');
@@ -187,7 +184,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
     const seed = win.crypto.getRandomValues(new Uint32Array(1))[0];
     const sizes = S.defaultHands(ord.length, D.N - 3);
     const { envelope, hands } = E.deal(D, ord, sizes, S.mulberry32(seed));
-    const up = { 'meta/status': 'playing', 'meta/startedAt': Date.now(), 'secret/envelope': envelope, game: E.newGame(ord, isBoardMode(meta.mode) ? { mode: 'full', rc0: D.CS[2] } : null), shown: null };
+    const up = { 'meta/status': 'playing', 'meta/startedAt': Date.now(), 'secret/envelope': envelope, game: E.newGame(ord, { rc0: D.CS[2] }), shown: null };
     ord.forEach((pid, i) => { up['hands/' + pid] = hands[pid]; up['players/' + pid + '/handSize'] = sizes[i]; });
     await net.update(room(), up);
     await setExpiry(roomCode, 'playing');
@@ -225,9 +222,8 @@ export function startApp({ net, doc, win, delays, load3d }) {
     resetPick();
     await tx((g) => E.accuse(g, uid, cards));
   }
-  const full = () => E.isFull(game);
   const hereCard = () => E.roomCardHere(game, uid);
-  const sugReady = () => ui.sel.every((c) => c != null) && (!full() || ui.sel[2] === hereCard());
+  const sugReady = () => ui.sel.every((c) => c != null) && ui.sel[2] === hereCard();
   const doPassage = () => tx((g) => E.passage(g, uid));
   const doStayIn = () => tx((g) => E.stayIn(g, uid));
   const wasCalled = () => !!(game && game.called && game.called[uid]);
@@ -315,7 +311,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       if (mv.accuse) return tx((x) => E.accuse(x, p, mv.accuse));
       if (g.phase === 'end') return tx((x) => E.endTurn(x, p, ord));
       const cards = mv.suggest.slice();
-      if (E.isFull(g)) cards[2] = E.roomCardHere(g, p);
+      cards[2] = E.roomCardHere(g, p);
       return tx((x) => E.suggest(x, p, cards, ord));
     }
     return false;
@@ -382,10 +378,8 @@ export function startApp({ net, doc, win, delays, load3d }) {
       panel = '<section class="homepanel"><button class="px" data-act="menu-close" aria-label="Close">×</button><h2>Start a room</h2><select id="edition" aria-label="Edition">' +
         S.EDITIONS.map((e) => '<option value="' + esc(e.id) + '"' + (e.id === ui.edition ? ' selected' : '') + '>' + esc(e.name) + '</option>').join('') + '</select>' +
         '<p class="muted" style="margin-top:12px">What kind of game?</p><div class="modes">' +
-        '<button class="mode" data-act="mk" data-m="fast"><b>Fast game</b><span>Cards only. Take turns making suggestions, no board.</span></button>' +
-        '<button class="mode" data-act="mk" data-m="full"><b>Full game</b><span>Spend Sprint, Jog and Walk cards to cross the mansion and suggest in the room you enter.</span></button>' +
-        '<button class="mode" data-act="mk" data-m="3d"><b>3D game</b><span>The full game with the mansion in 3D. Same rules, same room.</span></button>' +
-        '<a class="mode" href="table/"><b>Real table</b><span>Playing with real cards? Log every suggestion and work out the envelope.</span></a></div></section>';
+        '<button class="mode" data-act="mk"><b>3D game</b><span>Spend Sprint, Jog and Walk cards to cross the mansion and suggest in the room you enter.</span></button>' +
+        '<a class="mode" href="table/"><b>Offline</b><span>Playing with real cards? Log every suggestion and work out the envelope.</span></a></div></section>';
     }
     const name = '<input type="text" id="name" maxlength="20" placeholder="Your name" aria-label="Your name" autocomplete="nickname" value="' + esc(ui.name) + '">';
     const code = '<input type="text" id="code" maxlength="5" placeholder="Room code" aria-label="Room code" autocapitalize="characters" autocomplete="off" value="' + esc(ui.code) + '">';
@@ -420,12 +414,10 @@ export function startApp({ net, doc, win, delays, load3d }) {
         '</div><p class="muted">Bots play on your device, so keep this page open during the game.</p></section>';
       h += '<section class="card"><div class="switch"><div><b>Notes sheet for everyone</b><div class="muted">Each player gets a sheet to tick and cross by hand as they work out the case.</div></div>' +
         '<button class="tog' + (meta.helper ? ' on' : '') + '" data-act="helper" aria-label="Toggle notes"></button></div></section>';
-      h += '<section class="card"><h2>Game</h2><div class="modes">' + [['fast', 'Fast game', 'Cards only, no board.'], ['full', 'Full game', 'Movement cards, the mansion and rooms.'], ['3d', '3D game', 'The full game, the mansion in 3D.']].map((m) =>
-        '<button class="mode' + ((meta.mode || 'fast') === m[0] ? ' on' : '') + '" data-act="setmode" data-m="' + m[0] + '"><b>' + m[1] + '</b><span>' + m[2] + '</span></button>').join('') + '</div></section>';
       h += '<button class="btn" data-act="start"' + (ord.length < E.MIN_PLAYERS ? ' disabled' : '') + '>Start game</button>' +
         (ord.length < E.MIN_PLAYERS ? '<p class="muted center">You need at least ' + E.MIN_PLAYERS + ' players. Add a bot or invite a friend.</p>' : '');
     } else {
-      h += '<p class="muted center">' + (meta.mode === '3d' ? '3D game: the full game with the mansion in 3D. ' : meta.mode === 'full' ? 'Full game with movement cards and the mansion. ' : 'Fast game. ') + 'Waiting for ' + esc(nmFull(meta.host)) + ' to start the game.</p>';
+      h += '<p class="muted center">3D game. Waiting for ' + esc(nmFull(meta.host)) + ' to start the game.</p>';
     }
     return h;
   }
@@ -443,7 +435,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
   // The first cell of a notes row: the card's name, tappable while I'm choosing.
   // In the mansion game, once I choose a room and move into it (a card or a secret passage), that room is the one I
   // must call, so it is fixed in my table. (If I was only called into a room, nothing is locked.)
-  const roomLocked = () => !!(full() && game && game.turn === uid && game.phase === 'suggest' && !ui.accusing && hereCard() != null && game.mv && game.mv.p === uid);
+  const roomLocked = () => !!(game && game.turn === uid && game.phase === 'suggest' && !ui.accusing && hereCard() != null && game.mv && game.mv.p === uid);
   function nameCell(D, c, k, mine, extra) {
     const lock = k === 2 && roomLocked(), pk = picking() && !lock;
     return '<td' + (pk ? ' class="pkc" data-act="pick" data-k="' + k + '" data-c="' + c + '"' : '') + '>' + cardHtml(D, c) + (mine ? ' <span class="muted">yours</span>' : '') +
@@ -493,7 +485,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       inner = '<div class="row"><button class="btn grow" data-act="end">End turn</button><button class="btn danger grow" data-act="accuse-open">Final Accusation</button></div>';
     } else {
       const sum = ready ? ui.sel.map((c) => esc(D.CARDS[c])).join(' · ') : (ui.sel.some((c) => c != null) ? ui.sel.map((c, k) => c != null ? esc(D.CARDS[c]) : '<i>' + S.CAT_NAMES[k].toLowerCase() + '?</i>').join(' · ') : 'Tap a suspect, a weapon and a room in your notes');
-      inner = '<div class="fsum">' + sum + '</div>' + (full() && ready && !sugReady() ? '<div class="fsum"><i>You can only suggest the ' + esc(D.CARDS[hereCard()]) + ', where you are. An accusation can name any room.</i></div>' : '') +
+      inner = '<div class="fsum">' + sum + '</div>' + (ready && !sugReady() ? '<div class="fsum"><i>You can only suggest the ' + esc(D.CARDS[hereCard()]) + ', where you are. An accusation can name any room.</i></div>' : '') +
         '<div class="row"><button class="btn grow" data-act="suggest"' + (sugReady() ? '' : ' disabled') + '>Suggest</button><button class="btn danger grow" data-act="accuse"' + (ready ? '' : ' disabled') + '>Accuse</button></div>';
     }
     return '<div class="float" role="region" aria-label="Your move">' + inner + '</div>';
@@ -524,7 +516,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       }
       h += '</div>';
     });
-    return h + (hasMap() ? cancelHtml() : '') + '</aside>';
+    return h + cancelHtml() + '</aside>';
   }
 
   // What the last suggestion came to, told as a bubble above the Final Accusation button: it pops up, stays a few seconds,
@@ -609,12 +601,12 @@ export function startApp({ net, doc, win, delays, load3d }) {
       if (g.phase === 'move' && wasCalled()) return '<div class="ask"><div class="who">Your turn</div><div class="muted">You were called into the ' + esc(D.CARDS[hereCard()]) + '. Suggest here, or pick a card to move on.</div></div>';
       if (g.phase === 'move') return '<div class="ask"><div class="who">Your turn</div>' + (E.tired(g, uid) ? '<div class="muted">You are tired. Move 2 spaces, or Deduce to refill' + (B.PASSAGE[B.roomOf(g.pos[uid])] != null ? ', or take the secret passage' : '') + '</div>'
         : B.PASSAGE[B.roomOf(g.pos[uid])] != null ? '<div class="muted">You can take the secret passage</div>' : '') + '</div>';
-      if (full() && g.phase === 'suggest') return '<div class="ask"><div class="muted">You are in the</div><div class="who">' + esc(D.CARDS[hereCard()]) + '</div><div class="muted">Choose a suspect and a weapon in your notes</div></div>';
+      if (g.phase === 'suggest') return '<div class="ask"><div class="muted">You are in the</div><div class="who">' + esc(D.CARDS[hereCard()]) + '</div><div class="muted">Choose a suspect and a weapon in your notes</div></div>';
       if (g.phase === 'end' && !ui.accusing) return '<div class="ask"><div class="who">Your turn</div><div class="muted">End your turn, or make an accusation</div></div>';
       return '<div class="ask"><div class="who">Your turn</div><div class="muted">' + (g.phase === 'end' ? 'Make your accusation' : 'Make a suggestion, or accuse if you are sure') + '</div></div>';
     }
     let h = '';
-    const hereK = full() ? B.roomOf(g.pos[g.turn]) : -1;
+    const hereK = B.roomOf(g.pos[g.turn]);
     h += '<div class="ask"><div class="muted">' + (g.phase === 'end' ? 'Waiting for' : 'Turn') + '</div><div class="who">' + esc(nmFull(g.turn)) + '</div>' +
       '<div class="muted">' +
       (g.phase === 'end' ? 'to end their turn' : g.phase === 'move' ? (g.again ? 'got no answer, and must leave the room to call again' : 'is choosing how fast to go')
@@ -693,15 +685,13 @@ export function startApp({ net, doc, win, delays, load3d }) {
   // possibilities down the most). In the 2D game every room is open, so the right side shows the runner-up instead.
   function askLeft(D, r) {
     if (r.solved) return askCol(D, 'Best to ask', null, 'Nothing left to ask');
-    if (!full()) return askCol(D, 'Best to ask', askFor(r, null, 0), 'No clear choice yet');
     const room = hereCard();
     if (room == null) return askCol(D, 'Best to ask here', null, 'Walk into a room first');
     return askCol(D, 'Best to ask in the ' + esc(D.CARDS[room]), askFor(r, room, 0), 'No clear choice yet');
   }
   function askRight(D, r) {
     if (r.solved) return '<div class="muted">Envelope solved</div><div class="cl">' + r.envelope.map((l) => '<b>' + cardHtml(D, l[0].card) + '</b>').join('') + '</div>';
-    return full() ? askCol(D, 'Best to ask anywhere', askFor(r, null, 0), 'No clear choice yet')
-      : askCol(D, 'Next best to ask', askFor(r, null, 1), 'No other clear choice');
+    return askCol(D, 'Best to ask anywhere', askFor(r, null, 0), 'No clear choice yet');
   }
 
   function notesHtml(D) {
@@ -947,7 +937,15 @@ export function startApp({ net, doc, win, delays, load3d }) {
   }
   // The intro: "Your cards" sits alone in the middle, rises to the top, then the cards come up from the bottom one by one,
   // stay in the middle for half a second and slide left to make room for the next one. The last one stays in the middle.
-  function introTick() {
+  // snap: the pop-up was just drawn, so put everything straight into its place without any gliding (otherwise the
+  // cards and the title would slide from wherever the page happens to put them to where they belong)
+  function introTick(snap) {
+    const card = snap ? doc.querySelector('.hcard') : null;
+    if (card) card.classList.add('snap');
+    introStep();
+    if (card) { void card.offsetHeight; card.classList.remove('snap'); }
+  }
+  function introStep() {
     const flow = doc.querySelector('.cflow');
     if (!flow || ui.cfIntroDone || ui.cfIntroT0 === undefined) return;
     win.clearTimeout(ui.cfTimer);
@@ -969,7 +967,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
     }
     layoutFlow();
     const next = el < T0 ? T0 : el < T1 ? T1 : k < n - 1 ? T1 + (k + 1) * P : endAt;
-    ui.cfTimer = win.setTimeout(introTick, Math.max(4, (next - el) * SP + 6));
+    ui.cfTimer = win.setTimeout(() => introTick(), Math.max(4, (next - el) * SP + 6));
   }
   function flowTo(target) {                                       // glide to a position, then settle on a whole card
     const flow = doc.querySelector('.cflow');
@@ -1005,21 +1003,21 @@ export function startApp({ net, doc, win, delays, load3d }) {
   }
   function boardHtml(D) {
     const g = game;
-    if (!E.isFull(g) || !g.pos) return '';
+    if (!g.pos) return '';
     const st = boardState(D);
     if (want3d()) {                                   // the 3D game: a canvas is mounted into #b3d-host after each render
       ensure3d();
       if (ui.v3 !== false) {
         ui.v3state = st;
-        return '<div class="bmap b3d"><div class="b3d-view" id="b3d-host">' + (ui.v3 ? '' : '<p class="muted center b3d-wait">Loading the 3D mansion…</p>') + '</div>' + (hasMap() ? '' : legendHtml(D)) + '</div>';
+        return '<div class="bmap b3d"><div class="b3d-view" id="b3d-host">' + (ui.v3 ? '' : '<p class="muted center b3d-wait">Loading the 3D mansion…</p>') + '</div></div>';
       }
     }
-    return '<div class="bmap">' + boardSvg({ pos: st.pos, order: st.order, me: uid, turn: st.turn, out: st.out, roomNames: st.roomNames, go: st.go }) + (hasMap() ? '' : legendHtml(D)) + '</div>';
+    return '<div class="bmap">' + boardSvg({ pos: st.pos, order: st.order, me: uid, turn: st.turn, out: st.out, roomNames: st.roomNames, go: st.go }) + '</div>';
   }
 
   // ---------- the 3D board (3D game only) ----------
   // ui.v3: undefined = not asked for yet, null = loading, false = not available (the 2D map is shown instead), else the view.
-  const want3d = () => !!(load3d && meta && meta.mode === '3d' && game && E.isFull(game) && game.pos);
+  const want3d = () => !!(load3d && game && game.pos);
   function ensure3d() {
     if (ui.v3 !== undefined) return;
     ui.v3 = null;
@@ -1037,7 +1035,6 @@ export function startApp({ net, doc, win, delays, load3d }) {
   }
 
   // ---------- the full game: the map is the whole screen ----------
-  const hasMap = () => !!(game && E.isFull(game) && game.pos);
   const ICON_NOTES = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 3h8l4 4v14H7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 12h6M10 16h6M10 8h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   const ICON_TURNS = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   // Round buttons bottom right, sitting just above the move buttons (they share one fixed column).
@@ -1052,7 +1049,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
   // the card is spent when I pick the square.
   function stamHtml() {
     const g = game;
-    if (!hasMap() || g.over || !g.cards || !g.cards[uid] || E.isOut(g, uid) || ui.sheet) return '';   // hidden while Notes / Turns are open
+    if (g.over || !g.cards || !g.cards[uid] || E.isOut(g, uid) || ui.sheet) return '';   // hidden while Notes / Turns are open
     const c = E.cardsOf(g, uid), mine = g.turn === uid && g.phase === 'move', tir = E.tired(g, uid);
     const btn = (k, n, tag) => '<button class="fab stam k-' + k + (mine && ui.card === k ? ' on' : '') + (n ? '' : ' zero') + '" data-act="card" data-k="' + k + '"' + (mine && n ? '' : ' disabled') + ' aria-pressed="' + (mine && ui.card === k ? 'true' : 'false') +
       '" aria-label="' + E.CARD_NAMES[k] + ', ' + tag + (k === 'f' ? ' spaces' : ' left') + ', up to ' + E.STEPS[k] + ' spaces" title="' + E.CARD_NAMES[k] + '"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' + ICON_CARD[k] + '</svg><b>' + tag + '</b></button>';
@@ -1085,20 +1082,16 @@ export function startApp({ net, doc, win, delays, load3d }) {
       const closed = ui.finaleClosed === (meta.startedAt || 0) + ':' + game.over.winner;
       const bar = '<section class="card finbar"><div class="muted">' + (game.over.byDefault ? 'Everyone else is out' : 'Case closed') + '</div><div class="who">' + esc(nmFull(game.over.winner)) + '</div>' +
         '<div class="row"><button class="btn grow" data-act="finale-open">Show result</button>' + (isHost() ? '<button class="btn ghost grow" data-act="again">Play again</button>' : '') + '<button class="btn ghost grow" data-act="home">Home</button></div></section>';
-      if (hasMap()) return '<div class="mapfull"><div class="mtop">' + (closed ? bar : '') + legendHtml(D) + '</div>' + boardHtml(D) + '</div>' + hudHtml(D) + sheetHtml(D) +
-        (closed ? '' : '<div class="modal"><div class="mcard finale" role="dialog" aria-modal="true"><button class="mclose" data-act="finale-close" aria-label="Close">×</button>' + finaleHtml(D) + '</div></div>');
-      return (closed ? bar : '') + boardHtml(D) + turnsHtml(D) +
+      return '<div class="mapfull"><div class="mtop">' + (closed ? bar : '') + legendHtml(D) + '</div>' + boardHtml(D) + '</div>' + hudHtml(D) + sheetHtml(D) +
         (closed ? '' : '<div class="modal"><div class="mcard finale" role="dialog" aria-modal="true"><button class="mclose" data-act="finale-close" aria-label="Close">×</button>' + finaleHtml(D) + '</div></div>');
     }
     const key = String(meta.startedAt || 0), log = E.logOf(game);
     if (ui.seenKey !== key) { ui.seenKey = key; ui.seen = log.length; ui.sheet = null; ui.sheetEnter = false; ui.sheetClosing = false; }   // only what happens from now on; a new game starts with Notes/Turns closed
-    if (full() && game.turn === uid && game.phase === 'suggest') {          // the room I walked into is already chosen
+    if (game.turn === uid && game.phase === 'suggest') {          // the room I walked into is already chosen
       const k = log.length + ':' + game.pos[uid];
       if (ui.selKey !== k) { ui.selKey = k; ui.sel[2] = hereCard(); }
     }
-    if (hasMap()) return '<div class="mapfull"><div class="mtop"><section class="card act">' + actionHtml(D) + '</section>' + legendHtml(D) + '</div>' + boardHtml(D) + '</div>' + hudHtml(D) + sheetHtml(D) + modalHtml(D);
-    const h = '<section class="card act">' + actionHtml(D) + '</section>' + boardHtml(D);
-    return h + notesHtml(D) + turnsHtml(D) + cancelHtml() + floatHtml(D) + modalHtml(D);
+    return '<div class="mapfull"><div class="mtop"><section class="card act">' + actionHtml(D) + '</section>' + legendHtml(D) + '</div>' + boardHtml(D) + '</div>' + hudHtml(D) + sheetHtml(D) + modalHtml(D);
   }
 
   // Marks belong to one game: Play again reuses the room, so wipe them when a new game (new startedAt) begins.
@@ -1126,7 +1119,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
     const inGame = !!(roomCode && meta && meta.status === 'playing' && players[uid] && game);
     const ttl = doc.querySelector('header h1');
     if (ttl) ttl.innerHTML = inGame && !game.over ? 'Turn ' + (E.logOf(game).length + 1) + ' <span class="tdot">•</span> <span class="tname">' + esc(nm(game.turn)) + '</span>' : 'Clues';
-    doc.body.classList.toggle('fullmap', inGame && hasMap());
+    doc.body.classList.toggle('fullmap', inGame);
     doc.body.classList.toggle('home', !roomCode);
     const hd = doc.querySelector('header');
     if (hd && hd.offsetHeight) doc.documentElement.style.setProperty('--hh', hd.offsetHeight + 'px');
@@ -1139,7 +1132,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       $('view').innerHTML = html; ui.lastHtml = html;
       keep.forEach(([q, top, left]) => { const e = doc.querySelector(q); if (e) { e.scrollTop = top; e.scrollLeft = left; } });
     }
-    if (doc.querySelector('.cflow.intro')) introTick(); else layoutFlow();
+    if (doc.querySelector('.cflow.intro')) introTick(true); else layoutFlow();
     sync3d();
     const mk = (ui.info ? 'i' : 'w') + msg;
     if (ui.msgKey !== mk) {                                    // only touch it when it changes, so it doesn't re-animate
@@ -1220,8 +1213,7 @@ export function startApp({ net, doc, win, delays, load3d }) {
       case 'msg-close': msg = ''; ui.info = false; render(); break;
       case 'create': try { msg = ''; needName(); ui.choosing = true; ui.menu = true; } catch (err) { msg = err.message; } render(); break;
       case 'menu-close': ui.menu = false; ui.choosing = false; render(); break;
-      case 'mk': ui.menu = false; run(() => createRoom(el.dataset.m)); break;
-      case 'setmode': run(() => (isHost() ? net.set(room('meta/mode'), modeOf(el.dataset.m)) : null)); break;
+      case 'mk': ui.menu = false; run(() => createRoom()); break;
       case 'card': ui.card = ui.card === el.dataset.k ? null : el.dataset.k; render(); break;
       case 'deduce': run(doDeduce); break;
       case 'pass': run(doPass); break;
