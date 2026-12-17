@@ -430,3 +430,8 @@ a.mode{text-decoration:none}
 .cflow.intro .cfi{transition:transform .6s cubic-bezier(.2,.9,.25,1),opacity .4s,filter .4s}
 .cflow.settling .cfi{transition:opacity .45s}
 .hcard.snap,.hcard.snap *{transition:none!important}
+
+/* the buttons in the bottom panel wrap instead of running off the screen */
+.float .row{flex-wrap:wrap}
+.float .row .btn.grow{flex:1 1 130px;min-width:0}
+.float .row+.row{margin-top:8px}

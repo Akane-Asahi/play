@@ -82,8 +82,8 @@ function act(c, plan) {
     c.click('[data-act=accuse]'); return c.click('[data-act=accuse-yes]');
   }
   const cardBtns = c.qa('[data-act=card]').filter((x) => !x.disabled);
-  if (c.q('.sheet') && c.q('[data-act=deduce]') && !cardBtns.length) return c.click('.sheet .sx');   // the movement buttons hide while Notes is open
-  if (c.q('[data-act=deduce]') && cardBtns.length) {          // my move: Deduce now and then when it is open, else pick a card, then a square
+  if (c.q('.sheet') && c.q('[data-act=accuse-open]') && !cardBtns.length) return c.click('.sheet .sx');   // the movement buttons hide while Notes is open
+  if (cardBtns.length) {          // my move: Deduce now and then when it is open, else pick a card, then a square
     if (c.q('[data-act=deduce].open') && Math.random() < 0.3) return c.click('[data-act=deduce]');
     const on = cardBtns.find((x) => x.classList.contains('on'));
     if (!on) return c.click(cardBtns[Math.floor(Math.random() * cardBtns.length)]);
@@ -408,17 +408,17 @@ async function play(db, cs, code, plan, until) {
   const { cs, code } = await lobby(db, ['h1', 'h2', 'h3'], [], null);
   const g0 = db.read('rooms/' + code + '/game');
   const me = cs.find((c) => c.uid === g0.turn);
-  assert(me.q('[data-act=deduce]') && me.q('[data-act=accuse-open]'), 'Final Accusation is always there on your own turn');
+  assert(me.q('[data-act=card]') && me.q('[data-act=accuse-open]'), 'Final Accusation is always there on your own turn');
   db.write('rooms/' + code + '/game', { ...g0, again: true }); db.notify(); await wait(20);
   const b = me.q('[data-act=accuse-open]');
-  assert(b && b.textContent === 'Final Accusation' && me.q('[data-act=deduce]') && me.q('[data-act=card]:not([disabled])'), 'cards and Final Accusation are both offered');
+  assert(b && b.textContent === 'Final Accusation' && me.q('[data-act=card]:not([disabled])'), 'cards and Final Accusation are both offered');
   me.click(b); await wait(10);
   assert(!me.q('[data-act=deduce]') && me.q('[data-act=accuse-back]') && me.q('[data-act=accuse]').disabled, 'picking an accusation');
   me.click('[data-act=sheet][data-s=notes]');
   [0, 1, 2].forEach((k) => me.click(me.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
   assert(!me.q('[data-act=accuse]').disabled, 'accusation is ready once suspect, weapon and room are picked');
   me.click('[data-act=accuse-back]'); await wait(10);
-  assert(me.q('[data-act=deduce]'), 'back to the move step');
+  assert(me.q('[data-act=accuse-open]') && !me.q('[data-act=accuse-back]'), 'back to the move step');
   console.log('L ok: Final Accusation when nobody could show a card');
 }
 // M: anyone can ask for a final accusation at any time; they are asked when the turn in progress is over
@@ -548,9 +548,7 @@ async function play(db, cs, code, plan, until) {
   assert.deepEqual(['s', 'j', 'w'].map((k) => lab(me, k)), ['Sprint 3', 'Jog 5', 'Walk 4'], 'three buttons with what is left');
   assert(!me.q('.stam:disabled') && other.qa('.stam').every((x) => x.disabled), 'only the player on turn can press them');
   assert(me.q('.legend .cc') && /3·5·4/.test(me.q('.legend').textContent), 'everyone can see the counts');
-  assert(me.q('[data-act=deduce].locked') && /locked/.test(me.q('[data-act=deduce]').textContent), 'Deduce says it is locked');
-  me.click('[data-act=deduce]'); await wait(20);
-  assert(db.read(path).turn === g.turn && db.read(path).phase === 'move', 'a locked Deduce does nothing');
+  assert(!me.q('[data-act=deduce]'), 'Deduce is not shown while it is locked');
   me.click('[data-act=card][data-k=w]'); await wait(10);
   const walkGo = me.qa('[data-act=go]').length;
   me.click('[data-act=card][data-k=s]'); await wait(10);
@@ -560,7 +558,7 @@ async function play(db, cs, code, plan, until) {
   // Deduce once a kind has run out
   const mine = { ...g.cards, [me.uid]: { s: 0, j: 2, w: 1 } };
   db.write(path, { ...g, cards: mine }); db.notify(); await wait(20);
-  assert(me.q('[data-act=deduce].open') && /unlocked/.test(me.q('[data-act=deduce]').textContent), 'Deduce unlocks when a kind is at zero');
+  assert(me.q('[data-act=deduce].open'), 'Deduce shows up once it unlocks (a kind is at zero)');
   assert(me.q('.stam.zero[data-k=s]') && me.q('.stam.zero[data-k=s]').disabled, 'a spent kind cannot be pressed');
   me.click('[data-act=deduce]'); await wait(30);
   g = db.read(path);
