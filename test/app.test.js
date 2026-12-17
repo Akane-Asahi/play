@@ -268,6 +268,12 @@ async function play(db, cs, code, plan, until) {
   assert(!other.q('[data-act=suggest]') && !other.q('[data-act=end]'), 'only the player on turn has the turn buttons');
   assert(other.q('.float [data-act=req-accuse]'), 'everyone else still has the Final Accusation button');
   [0, 1].forEach((k) => me.click(me.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
+  // end the turn (that wipes the picks) and come back to the same room with nothing logged in between: the room must still be chosen for me
+  { const gg = db.read('rooms/' + code + '/game'); db.write('rooms/' + code + '/game', { ...gg, phase: 'end' }); db.notify(); await wait(10); }
+  me.click('[data-act=end]'); await wait(20);
+  await stand(db, code, cs, 0, me.uid);
+  assert.equal(me.qa('.nt tr.sel').length, 1, 'the room I am in is chosen again (it is locked, so I could not pick it myself)');
+  [0, 1].forEach((k) => me.click(me.qa('tr.pk td[data-act=pick][data-k="' + k + '"]')[0]));
   assert.equal(me.qa('.nt tr.sel').length, 3, 'chosen cards are highlighted in the notes (the room is already the one I am in)');
   assert(!me.q('[data-act=suggest]').disabled);
   me.click('tr.sel td[data-act=pick]');                 // tap again to unchoose
